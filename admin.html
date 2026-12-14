@@ -3,114 +3,168 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PokeChallenge | Panel de Administración</title>
+  <title>PokeChallenge • Administración</title>
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body data-page="admin">
 
-  <header class="navbar">
-    <div class="brand">
-      <span class="brand-dot" style="background: #10B981; box-shadow: 0 0 10px #10B981;"></span>
-      <h1>PokeChallenge <span class="badge">ADMIN</span></h1>
+  <!-- Overlay de Acceso Exclusivo Administrador -->
+  <div id="admin-login-overlay" class="modal-overlay">
+    <div class="modal-card" style="max-width: 400px;">
+      <div class="modal-header">
+        <h3>Acceso de Administración</h3>
+      </div>
+      <form id="admin-login-form" class="form-layout" autocomplete="off" onsubmit="return false;">
+        <div class="input-group" style="margin-bottom: 1rem;">
+          <label>Correo de Administrador</label>
+          <input type="email" id="admin-email" required>
+        </div>
+        <div class="input-group" style="margin-bottom: 1rem;">
+          <label>Contraseña</label>
+          <input type="password" id="admin-password" required>
+        </div>
+        <p id="admin-login-error" style="color: var(--danger); font-size: 0.85rem; margin-bottom: 0.8rem;"></p>
+        <button type="submit" class="btn btn-primary" style="width: 100%;">Iniciar Sesión</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Barra de Navegación Admin -->
+  <nav class="navbar">
+    <div class="nav-brand">
+      <img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png" alt="Logo">
+      <span>PokeChallenge <small class="subtitle">• Panel Admin</small></span>
     </div>
     <div class="nav-actions">
       <button id="btn-open-create-tournament" class="btn btn-primary">+ Nuevo Torneo</button>
-      <select id="admin-tournament-select" style="width: auto;"></select>
-      <a href="index.html" class="btn btn-outline" style="text-decoration: none;">Vista Pública ↗</a>
+      <a href="index.html" target="_blank" class="btn btn-outline">Vista Pública ↗</a>
+      <button id="btn-logout-admin" class="btn btn-danger">Cerrar Sesión</button>
     </div>
-  </header>
-
-  <section id="admin-panel" class="admin-banner">
-    <div class="admin-info">
-      <strong id="admin-selected-title">Torneo</strong>
-      <span id="tournament-status-badge" class="badge">Inscripciones Abiertas</span>
-    </div>
-    <div class="admin-controls">
-      <button id="btn-start-tournament" class="btn btn-accent">Randomizar e Iniciar</button>
-      <button id="btn-export-ots" class="btn btn-outline">Exportar Equipos (OTS)</button>
-      <button id="btn-delete-tournament" class="btn btn-danger">Eliminar Torneo</button>
-      <button id="btn-reset-tournament" class="btn btn-outline btn-sm">Restaurar Demo</button>
-    </div>
-  </section>
+  </nav>
 
   <main class="container">
-    <div class="admin-tools-grid">
-      <!-- Reloj Automático y Aplazamiento -->
-      <div class="admin-card">
-        <h4>Reloj y Horario del Torneo</h4>
-        <p class="subtitle" id="admin-clock-info">Calculando horario...</p>
-        <div class="btn-group-wrap">
-          <button id="btn-delay-15m" class="btn btn-outline btn-sm">+15 min (Aplazar inicio)</button>
-          <button id="btn-set-soon" class="btn btn-outline btn-sm">Simular: Faltan 9 min</button>
-          <button id="btn-set-now" class="btn btn-outline btn-sm">Simular: Iniciar ahora</button>
+    <!-- Barra Superior de Control del Torneo (Horizontal y Compacta) -->
+    <div class="admin-top-bar">
+      <div class="admin-top-left">
+        <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+          <span id="tournament-status-badge" class="badge badge-open">Inscripciones Abiertas</span>
+          <span id="admin-clock-info" class="subtitle" style="font-size: 0.82rem;"></span>
         </div>
+        <h2 id="admin-selected-title" style="margin-top: 0.35rem; font-size: 1.35rem;">Cargando torneos...</h2>
       </div>
 
-      <!-- Gestión de Participantes Activos (DQ Manual / Check-in Manual) -->
-      <div class="admin-card">
+      <div class="admin-top-actions">
+        <select id="admin-tournament-select" style="min-width: 190px;"></select>
+        <button id="btn-open-edit-time" class="btn btn-outline btn-sm">Modificar Hora</button>
+        <button id="btn-start-tournament" class="btn btn-primary btn-sm">Iniciar Torneo</button>
+        <button id="btn-delete-tournament" class="btn btn-danger btn-sm">Eliminar Torneo</button>
+      </div>
+    </div>
+
+    <!-- Cuadrícula de 3 Columnas Lado a Lado (Activos | Eliminados | Logs) -->
+    <div class="admin-panels-grid">
+      <div class="admin-panel-box">
         <h4>Control de Jugadores Activos</h4>
-        <div id="admin-active-players-list" class="eliminated-list">
+        <div id="admin-active-players" class="admin-scroll-list">
           <span class="subtitle">Sin participantes activos.</span>
         </div>
       </div>
 
-      <!-- Jugadores Eliminados y Reintegración -->
-      <div class="admin-card">
+      <div class="admin-panel-box">
         <h4>Jugadores Eliminados (Reintegración)</h4>
-        <div id="eliminated-list" class="eliminated-list">
+        <div id="admin-eliminated-players" class="admin-scroll-list">
           <span class="subtitle">No hay jugadores eliminados.</span>
+        </div>
+      </div>
+
+      <div class="admin-panel-box">
+        <h4>Registro de Actividad (Logs)</h4>
+        <div id="audit-log-list" class="admin-scroll-list audit-log-box">
+          <span class="subtitle">Sin registros de actividad todavía.</span>
         </div>
       </div>
     </div>
 
-    <div class="bracket-section">
-      <div class="section-header-inline">
-        <h3>Gestión de Llaves</h3>
-        <span class="subtitle">Selecciona el ganador de cada encuentro para avanzar la ronda</span>
+    <!-- Gestión de Llaves / Bracket -->
+    <div class="admin-panel-box" style="margin-top: 1.25rem;">
+      <div class="section-header-inline" style="margin-bottom: 0.85rem;">
+        <h4 style="margin: 0;">Gestión de Llaves</h4>
+        <span class="subtitle" style="font-size: 0.8rem;">Usa ↑ ↓ en Ronda 1 para intercambiar posiciones o pulsa Avanzar para declarar ganador</span>
       </div>
       <div id="bracket-container" class="bracket-wrapper"></div>
     </div>
 
-    <div class="admin-card" style="margin-top: 2rem;">
-      <h4>Bitácora de Actividad del Torneo</h4>
-      <ul id="audit-log-list" class="audit-log-list"></ul>
+    <!-- Centro de Reclamos y Soporte en Vivo -->
+    <div class="admin-panel-box" style="margin-top: 1.25rem;">
+      <div class="section-header-inline" style="margin-bottom: 1rem;">
+        <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+          <h4 style="margin: 0;">Centro de Reclamos y Soporte en Vivo</h4>
+          <span id="open-tickets-badge" class="badge">0 Abiertos</span>
+          <button id="btn-toggle-hidden-tickets" class="btn btn-outline btn-sm">Ver Ocultos (0)</button>
+        </div>
+        <span class="subtitle">Los tickets se limpian automáticamente al finalizar el torneo</span>
+      </div>
+
+      <div class="admin-support-layout">
+        <div id="admin-tickets-list" class="tickets-sidebar">
+          <span class="subtitle">No hay reclamos visibles.</span>
+        </div>
+
+        <div id="admin-ticket-chat-panel" class="ticket-chat-main">
+          <div id="admin-chat-empty" class="subtitle" style="margin: auto;">
+            Selecciona un reclamo de la izquierda para ver o responder.
+          </div>
+
+          <div id="admin-chat-active" class="hidden" style="display: flex; flex-direction: column; height: 100%;">
+            <div class="chat-ticket-bar">
+              <div>
+                <strong id="admin-chat-header-title">Usuario</strong>
+                <span id="admin-chat-header-sub" class="subtitle" style="display: block;">Motivo</span>
+              </div>
+              <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                <button id="btn-admin-close-ticket" class="btn btn-danger btn-sm">Cerrar Reclamo</button>
+                <button id="btn-admin-reopen-ticket" class="btn btn-outline btn-sm hidden">Abrir Ticket</button>
+                <button id="btn-admin-hide-ticket" class="btn btn-outline btn-sm hidden">Ocultar Ticket</button>
+              </div>
+            </div>
+
+            <div id="admin-chat-messages" class="chat-messages-box"></div>
+
+            <form id="admin-chat-reply-form" class="chat-input-row" autocomplete="off" onsubmit="return false;">
+              <textarea id="admin-chat-input" rows="2" required></textarea>
+              <button type="submit" class="btn btn-primary">Responder</button>
+            </form>
+          </div>
+        </div>
+      </div>
     </div>
   </main>
 
-  <!-- Modal Crear Nuevo Torneo -->
+  <!-- Modal: Crear Nuevo Torneo -->
   <div id="create-tournament-modal" class="modal-overlay hidden">
-    <div class="modal-card" style="max-width: 560px;">
+    <div class="modal-card" style="max-width: 520px;">
       <div class="modal-header">
         <h3>Crear Nuevo Torneo</h3>
         <button class="btn-close" data-close="create-tournament-modal">&times;</button>
       </div>
-      <form id="create-tournament-form" class="form-layout" autocomplete="off">
-        <div class="input-group" style="margin-bottom: 1rem;">
+      <form id="create-tournament-form" class="form-layout" autocomplete="off" onsubmit="return false;">
+        <div class="input-group" style="margin-bottom: 0.9rem;">
           <label>Nombre del Torneo</label>
           <input type="text" id="new-t-title" required>
         </div>
-
-        <div class="input-group" style="margin-bottom: 1rem;">
-          <label>Descripción y Reglas</label>
+        <div class="input-group" style="margin-bottom: 0.9rem;">
+          <label>Reglas / Descripción</label>
           <input type="text" id="new-t-desc" required>
         </div>
-
-        <div class="form-row">
-          <div class="input-group">
-            <label>Formato</label>
-            <select id="new-t-format">
-              <option value="Champions Reg M-D • Bo3">Champions Reg M-D • Bo3</option>
-              <option value="Champions Reg M-D • Bo1">Champions Reg M-D • Bo1</option>
-              <option value="Individuales 6v6 • Bo1">Individuales 6v6 • Bo1</option>
-            </select>
-          </div>
-          <div class="input-group">
-            <label>Zona Horaria de Referencia</label>
-            <select id="new-t-timezone"></select>
-          </div>
+        <div class="input-group" style="margin-bottom: 0.9rem;">
+          <label>Formato Competitivo</label>
+          <input type="text" id="new-t-format" required>
         </div>
-
-        <div class="form-row">
+        <div class="input-group" style="margin-bottom: 0.9rem;">
+          <label>Zona Horaria</label>
+          <select id="new-t-timezone"></select>
+        </div>
+        <div class="form-row" style="margin-bottom: 1rem;">
           <div class="input-group">
             <label>Fecha de Inicio</label>
             <input type="date" id="new-t-date" required>
@@ -120,61 +174,52 @@
             <input type="time" id="new-t-time" required>
           </div>
         </div>
-
-        <div class="form-footer">
-          <button type="submit" class="btn btn-primary">Publicar Torneo</button>
-        </div>
+        <button type="submit" class="btn btn-primary" style="width: 100%;">Publicar Torneo</button>
       </form>
     </div>
   </div>
 
-  <!-- Modal Ver Equipo -->
+  <!-- Modal: Modificar Hora del Torneo -->
+  <div id="edit-time-modal" class="modal-overlay hidden">
+    <div class="modal-card" style="max-width: 460px;">
+      <div class="modal-header">
+        <h3>Modificar Hora del Torneo</h3>
+        <button class="btn-close" data-close="edit-time-modal">&times;</button>
+      </div>
+      <form id="edit-time-form" class="form-layout" autocomplete="off" onsubmit="return false;">
+        <div class="input-group" style="margin-bottom: 0.9rem;">
+          <label>Zona Horaria</label>
+          <select id="edit-t-timezone"></select>
+        </div>
+        <div class="form-row" style="margin-bottom: 1rem;">
+          <div class="input-group">
+            <label>Nueva Fecha</label>
+            <input type="date" id="edit-t-date" required>
+          </div>
+          <div class="input-group">
+            <label>Nueva Hora</label>
+            <input type="time" id="edit-t-time" required>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width: 100%;">Guardar Nuevo Horario</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Inspección de Equipo Pokémon (Open Team Sheet) -->
   <div id="team-modal" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="modal-header">
-        <div class="player-modal-header">
-          <img id="modal-player-avatar" class="trainer-avatar-lg" src="" alt="Avatar">
+        <div style="display:flex; align-items:center; gap:0.75rem;">
+          <img id="modal-player-avatar" class="avatar-sm" src="" alt="Avatar">
           <div>
-            <h3 id="modal-player-name">Jugador</h3>
-            <span id="modal-game-nick" class="subtitle">Nick: ---</span>
+            <h3 id="modal-player-name">Equipo</h3>
+            <span id="modal-player-ign" class="subtitle"></span>
           </div>
         </div>
         <button class="btn-close" data-close="team-modal">&times;</button>
       </div>
       <div id="modal-team-grid" class="team-grid"></div>
-    </div>
-  </div>
-
-  <!-- Pantalla de Celebración del Campeón -->
-  <div id="champion-overlay" class="champion-overlay hidden" title="Haz clic en cualquier lugar para cerrar">
-    <canvas id="confetti-canvas" class="confetti-canvas"></canvas>
-    <div class="champion-stage">
-      <span class="champion-eyebrow">CAMPEÓN DEL TORNEO</span>
-      <img id="champion-sprite" class="champion-sprite" src="" alt="Campeón">
-      <h2 id="champion-name" class="champion-name">Jugador</h2>
-      <p id="champion-ign" class="champion-ign">IGN: ---</p>
-      <span class="champion-dismiss-hint">Haz clic en cualquier parte para volver al cuadro</span>
-    </div>
-  </div>
-
-  <!-- Pantalla de Acceso Exclusivo para Administrador -->
-  <div id="admin-login-overlay" class="modal-overlay">
-    <div class="modal-card" style="max-width: 400px;">
-      <div class="modal-header">
-        <h3>Acceso de Administración</h3>
-      </div>
-      <form id="admin-login-form" class="form-layout" autocomplete="off">
-        <div class="input-group" style="margin-bottom: 1rem;">
-          <label>Correo de Administrador</label>
-          <input type="email" id="admin-email" required>
-        </div>
-        <div class="input-group" style="margin-bottom: 1rem;">
-          <label>Contraseña</label>
-          <input type="password" id="admin-password" required>
-        </div>
-        <p id="admin-login-error" style="color: var(--danger); font-size: 0.82rem; margin-bottom: 0.75rem;"></p>
-        <button type="submit" class="btn btn-primary" style="width: 100%;">Iniciar Sesión</button>
-      </form>
     </div>
   </div>
 

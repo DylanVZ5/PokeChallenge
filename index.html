@@ -15,20 +15,25 @@
     </div>
     <div class="nav-actions">
       <button id="btn-back-list" class="btn btn-outline hidden">← Torneos</button>
+      <button id="btn-open-support" class="btn btn-outline">Soporte</button>
       <button id="btn-open-register" class="btn btn-primary hidden">+ Inscribirse</button>
+      <button id="btn-open-auth" class="btn btn-outline">Iniciar Sesión</button>
+      <div id="user-profile-pill" class="user-pill hidden">
+        <span id="user-display-name">Usuario</span>
+        <button id="btn-user-logout" class="btn-link-danger" title="Cerrar sesión">Salir</button>
+      </div>
     </div>
   </header>
 
-  <!-- Banner Dinámico de Notificación y Check-in -->
+  <!-- Banner Dinámico de Notificación y Check-in (Solo visible si estás inscrito en este torneo) -->
   <div id="checkin-banner" class="checkin-banner hidden">
     <div class="checkin-text">
       <strong id="checkin-alert-title">Aviso de Torneo</strong>
-      <span id="checkin-alert-msg">El torneo comenzará pronto.</span>
+      <span id="checkin-alert-msg">Confirma tu asistencia ahora o serás eliminado automáticamente.</span>
     </div>
     <div class="checkin-actions">
       <span id="checkin-timer" class="timer-pill">10:00</span>
-      <select id="checkin-player-select" style="width: auto;"></select>
-      <button id="btn-do-checkin" class="btn btn-accent">Confirmar Check-in</button>
+      <button id="btn-do-checkin" class="btn btn-accent">Confirmar mi Check-in</button>
       <button id="btn-mute-alarm" class="btn btn-outline btn-sm hidden">Silenciar Alarma</button>
     </div>
   </div>
@@ -80,7 +85,7 @@
       <div id="bracket-section" class="bracket-section hidden">
         <div class="section-header-inline">
           <h3>Cuadro de Eliminación</h3>
-          <span class="subtitle">Llaves oficiales generadas aleatoriamente</span>
+          <span class="subtitle">Llaves oficiales del torneo</span>
         </div>
         <div id="bracket-container" class="bracket-wrapper"></div>
       </div>
@@ -111,7 +116,7 @@
         <h3>Inscripción al Torneo</h3>
         <button class="btn-close" data-close="register-modal">&times;</button>
       </div>
-      <form id="register-form" class="form-layout" autocomplete="off">
+      <form id="register-form" class="form-layout" autocomplete="off" onsubmit="return false;">
         <div class="trainer-setup">
           <div class="avatar-picker-box">
             <img id="preview-avatar" class="trainer-avatar-lg" src="https://play.pokemonshowdown.com/sprites/trainers/red.png" alt="Avatar">
@@ -131,6 +136,7 @@
               <input type="text" id="reg-ign" name="no_history_ign_field" required autocomplete="new-password" autocorrect="off" spellcheck="false">
             </div>
           </div>
+        </div>
 
         <h4 class="section-divider">Alineación (6 Pokémon)</h4>
         <div id="team-builder-inputs" class="builder-grid"></div>
@@ -151,7 +157,6 @@
 
       <div id="reg-summary-box" class="reg-summary-box"></div>
 
-      <!-- Paso 1: Pregunta inicial de notificaciones -->
       <div id="notif-step-1" class="notif-prompt-box">
         <p><strong>Se te notificará automáticamente antes de iniciar el torneo.</strong></p>
         <p class="subtitle">¿Deseas activar las notificaciones del navegador con alerta sonora para el Check-in?</p>
@@ -161,7 +166,6 @@
         </div>
       </div>
 
-      <!-- Paso 2: Advertencia si pulsa "No" -->
       <div id="notif-step-2" class="notif-warning-box hidden">
         <p style="color: var(--danger); font-weight: 700;">Precaución: No recibirás alertas</p>
         <p class="subtitle">Si no aceptas las notificaciones, no te llegará el aviso de inicio ni la alarma sonora, por lo que tendrás que estar atento por tu cuenta para no ser eliminado al cerrar el Check-in.</p>
@@ -173,6 +177,71 @@
     </div>
   </div>
 
+  <!-- Modal 4: Reclamos y Chat en Vivo -->
+  <!-- Modal 4: Reclamos y Chat en Vivo con Lista de Tickets -->
+  <div id="support-modal" class="modal-overlay hidden">
+    <div class="modal-card" style="max-width: 560px;">
+      <div class="modal-header">
+        <h3>Soporte y Reclamos</h3>
+        <button class="btn-close" data-close="support-modal">&times;</button>
+      </div>
+
+      <!-- Navegación superior del Soporte -->
+      <div class="support-tabs-bar">
+        <button id="tab-my-tickets" class="btn btn-outline btn-sm active-tab">Mis Tickets</button>
+        <button id="tab-new-ticket" class="btn btn-primary btn-sm">+ Hacer Reclamo</button>
+      </div>
+
+      <!-- Vista A: Lista de Tickets del Usuario -->
+      <div id="my-tickets-list-view">
+        <div id="user-tickets-container" class="user-tickets-list"></div>
+      </div>
+
+      <!-- Vista B: Formulario para abrir nuevo reclamo -->
+      <form id="new-ticket-form" class="form-layout hidden" autocomplete="off" onsubmit="return false;">
+        <div class="form-row">
+          <div class="input-group">
+            <label>Tu Usuario</label>
+            <input type="text" id="ticket-user" required>
+          </div>
+          <div class="input-group">
+            <label>Motivo del Reclamo</label>
+            <select id="ticket-subject">
+              <option value="Rival ausente en ronda">Rival ausente en ronda</option>
+              <option value="Error en marcador / resultado">Error en marcador / resultado</option>
+              <option value="Problema con inscripción / equipo">Problema con inscripción / equipo</option>
+              <option value="Consulta general">Consulta general</option>
+            </select>
+          </div>
+        </div>
+        <div class="input-group" style="margin-bottom: 1rem;">
+          <label>Describe tu situación (Enter para salto de línea)</label>
+          <textarea id="ticket-initial-msg" rows="3" required></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width: 100%;">Abrir Chat con Administrador</button>
+      </form>
+
+      <!-- Vista C: Chat Activo del Ticket Seleccionado -->
+      <div id="player-chat-view" class="hidden">
+        <div class="chat-ticket-bar">
+          <div>
+            <strong id="player-chat-subject">Motivo</strong>
+            <span id="player-chat-status" class="badge badge-open" style="margin-left: 0.5rem;">Abierto</span>
+          </div>
+          <div style="display: flex; gap: 0.45rem;">
+            <button id="btn-delete-my-ticket" class="btn btn-danger btn-sm">Eliminar Ticket</button>
+            <button id="btn-back-to-tickets" class="btn btn-outline btn-sm">← Mis Tickets</button>
+          </div>
+        </div>
+        <div id="player-chat-messages" class="chat-messages-box"></div>
+        <form id="player-chat-reply-form" class="chat-input-row" autocomplete="off" onsubmit="return false;">
+          <textarea id="player-chat-input" rows="2" required></textarea>
+          <button type="submit" class="btn btn-primary">Enviar</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <!-- Pantalla de Celebración del Campeón -->
   <div id="champion-overlay" class="champion-overlay hidden" title="Haz clic en cualquier lugar para cerrar">
     <canvas id="confetti-canvas" class="confetti-canvas"></canvas>
@@ -180,8 +249,61 @@
       <span class="champion-eyebrow">CAMPEÓN DEL TORNEO</span>
       <img id="champion-sprite" class="champion-sprite" src="" alt="Campeón">
       <h2 id="champion-name" class="champion-name">Jugador</h2>
-      <p id="champion-ign" class="champion-ign">IGN: ---</p>
+      <!--<p id="champion-ign" class="champion-ign">IGN: ---</p>-->
       <span class="champion-dismiss-hint">Haz clic en cualquier parte para volver al cuadro</span>
+    </div>
+  </div>
+
+  <!-- Modal 5: Acceso y Registro de Usuarios (Correo/Contraseña + Google) -->
+  <div id="auth-modal" class="modal-overlay hidden">
+    <div class="modal-card" style="max-width: 440px;">
+      <div class="modal-header">
+        <h3 id="auth-modal-title">Iniciar Sesión</h3>
+        <button class="btn-close" data-close="auth-modal">&times;</button>
+      </div>
+
+      <div class="support-tabs-bar">
+        <button id="tab-auth-login" class="btn btn-outline btn-sm active-tab">Iniciar Sesión</button>
+        <button id="tab-auth-register" class="btn btn-primary btn-sm">Crear Cuenta</button>
+      </div>
+
+      <!-- Formulario Iniciar Sesión con Correo -->
+      <form id="user-login-form" class="form-layout" autocomplete="off" onsubmit="return false;">
+        <div class="input-group" style="margin-bottom: 0.9rem;">
+          <label>Correo Electrónico</label>
+          <input type="email" id="login-email" required>
+        </div>
+        <div class="input-group" style="margin-bottom: 1rem;">
+          <label>Contraseña</label>
+          <input type="password" id="login-password" required>
+        </div>
+        <p id="user-auth-error" style="color: var(--danger); font-size: 0.82rem; margin-bottom: 0.75rem;"></p>
+        <button type="submit" class="btn btn-primary" style="width: 100%;">Entrar</button>
+      </form>
+
+      <!-- Formulario Crear Cuenta Nueva con Correo -->
+      <form id="user-register-form" class="form-layout hidden" autocomplete="off" onsubmit="return false;">
+        <div class="input-group" style="margin-bottom: 0.9rem;">
+          <label>Nombre de Usuario</label>
+          <input type="text" id="signup-name" required>
+        </div>
+        <div class="input-group" style="margin-bottom: 0.9rem;">
+          <label>Correo Electrónico</label>
+          <input type="email" id="signup-email" required>
+        </div>
+        <div class="input-group" style="margin-bottom: 1rem;">
+          <label>Contraseña (mínimo 6 caracteres)</label>
+          <input type="password" id="signup-password" minlength="6" required>
+        </div>
+        <p id="user-signup-error" style="color: var(--danger); font-size: 0.82rem; margin-bottom: 0.75rem;"></p>
+        <button type="submit" class="btn btn-primary" style="width: 100%;">Registrarme</button>
+      </form>
+
+      <div class="auth-divider"><span>o bien</span></div>
+
+      <button id="btn-google-login" class="btn btn-outline" style="width: 100%; justify-content: center;">
+        Continuar con Google
+      </button>
     </div>
   </div>
 
