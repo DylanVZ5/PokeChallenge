@@ -8,23 +8,27 @@ export function renderTournamentsList(tournaments, onSelectTournament) {
   grid.innerHTML = '';
 
   tournaments.forEach(t => {
-    const isOpen = t.status === 'open';
+    const isFinished = !!t.champion;
+    const badgeClass = isFinished
+      ? 'badge-finished'
+      : (t.status === 'open' ? 'badge-open' : 'badge-active');
+    const badgeText = isFinished
+      ? 'Finalizado'
+      : (t.status === 'open' ? 'Abierto' : 'En Curso');
+
     const card = document.createElement('div');
     card.className = 'tournament-card';
     card.innerHTML = `
-      <div class="t-card-top">
-        <span class="badge ${isOpen ? 'badge-open' : 'badge-active'}">
-          ${isOpen ? 'Inscripciones Abiertas' : 'En Curso'}
-        </span>
-        <span class="t-date-tag">${formatLocalTournamentDate(t.startTimestamp)}</span>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; margin-bottom:1rem;">
+        <span class="badge ${badgeClass}">${badgeText}</span>
+        <span class="subtitle" style="font-size:0.82rem;">${formatLocalTournamentDate(t.startTimestamp)}</span>
       </div>
-      <div class="t-card-body">
-        <h3>${t.title}</h3>
-        <p class="subtitle">${t.description}</p>
-      </div>
-      <div class="t-card-footer">
-        <span class="meta-chip">${t.format}</span>
-        <strong class="t-cta">${t.participants.length} Inscritos →</strong>
+      <h3 style="margin: 0 0 0.4rem 0; font-size: 1.25rem;">${t.title}</h3>
+      <p class="subtitle" style="font-size: 0.9rem; margin: 0 0 1.1rem 0;">${t.description}</p>
+      ${isFinished ? `<div style="font-size: 0.82rem; color: var(--accent-primary); margin-bottom: 0.85rem;">Campeón: <strong>${t.champion.user}</strong></div>` : ''}
+      <div style="border-top: 1px solid var(--border-subtle); padding-top: 0.9rem; display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;">
+        <span style="border: 1px solid var(--border-subtle); border-radius: 6px; padding: 0.25rem 0.6rem; font-size: 0.78rem; color: var(--text-muted);">${t.format}</span>
+        <span style="color: var(--accent-primary); font-weight: 600; font-size: 0.85rem;">${(t.participants || []).length} Inscritos →</span>
       </div>
     `;
     card.onclick = () => onSelectTournament(t.id);
@@ -66,108 +70,114 @@ export function renderRegisteredPlayers(participants, onSelectTeam) {
   });
 }
 
-export function renderBracket(rounds, isAdmin, status, onSelectTeam, onDeclareWinner) {
-  const section = document.getElementById('bracket-section');
+export function renderBracket(rounds, isAdmin, tournamentStatus, onInspectTeam, onAdvanceWinner, onSwapRound1, champion = null) {
   const container = document.getElementById('bracket-container');
-
-  if (!isAdmin && status === 'open') {
-    if (section) section.classList.add('hidden');
-    return;
-  }
-  if (section) section.classList.remove('hidden');
   if (!container) return;
   container.innerHTML = '';
 
   if (!rounds || rounds.length === 0) {
-    container.innerHTML = '<p class="subtitle">No hay enfrentamientos generados.</p>';
+    container.innerHTML = '<p class="subtitle">Las llaves aún no se han generado.</p>';
     return;
   }
 
-  rounds.forEach((matches, roundIdx) => {
-    const isLastRound = roundIdx === rounds.length - 1;
+  rounds.forEach((round, roundIdx) => {
     const col = document.createElement('div');
-    col.className = `round-column ${isLastRound ? 'final-round' : ''}`;
+    col.className = 'bracket-round';
+    col.innerHTML = `<div class="round-title">${round.name}</div>`;
 
-    const header = document.createElement('div');
-    header.className = 'round-title';
-    if (isLastRound) header.textContent = 'Gran Final';
-    else if (roundIdx === rounds.length - 2 && rounds.length > 2) header.textContent = 'Semifinales';
-    else header.textContent = `Ronda ${roundIdx + 1}`;
-    col.appendChild(header);
-
-    const matchesList = document.createElement('div');
-    matchesList.className = 'round-matches';
-
-    matches.forEach((match, matchIdx) => {
-      const matchWrapper = document.createElement('div');
-      matchWrapper.className = 'match-node-wrapper';
-
+    round.matches.forEach((match, matchIdx) => {
       const card = document.createElement('div');
       card.className = 'match-card';
 
-      const isByeMatch = roundIdx === 0 && ((match.p1 && !match.p2) || (!match.p1 && match.p2));
-
-      [match.p1, match.p2].forEach((player) => {
+      [match.p1, match.p2].forEach((player, slotIdx) => {
         const slot = document.createElement('div');
         const isWinner = match.winner && player && match.winner.id === player.id;
-        slot.className = `player-slot ${isWinner ? 'winner' : ''} ${!player ? 'empty-slot' : ''}`;
+        slot.className = `match-slot ${isWinner ? 'winner' : ''}`;
 
         if (!player) {
-          slot.innerHTML = `<span class="slot-placeholder">${isByeMatch ? 'Pase directo (BYE)' : 'Por definir'}</span>`;
+          slot.innerHTML = `<span class="subtitle" style="font-size:0.8rem;">Por definir</span>`;
         } else {
-          const info = document.createElement('div');
-          info.className = 'player-info';
-
-          const avatarImg = document.createElement('img');
-          avatarImg.className = 'trainer-avatar-sm';
-          avatarImg.src = getAvatarUrl(player.avatar);
-          avatarImg.alt = player.user;
-
-          const nameBlock = document.createElement('div');
-          nameBlock.className = 'player-name-block';
-          nameBlock.innerHTML = `
+          const left = document.createElement('div');
+          left.className = 'slot-player';
+          left.innerHTML = `
+            <img src="${getAvatarUrl(player.avatar)}" class="avatar-xs" alt="${player.user}">
             <span class="player-name">${player.user}</span>
-            ${isByeMatch ? '<span class="bye-tag">Avance automático</span>' : ''}
+            ${isWinner ? '<span class="winner-pill">Ganador</span>' : ''}
           `;
 
-          const circleBtn = document.createElement('button');
-          circleBtn.className = 'team-circle-btn';
-          circleBtn.title = 'Ver equipo Pokémon';
-          circleBtn.textContent = '◉';
-          circleBtn.onclick = () => onSelectTeam(player);
-
-          info.append(avatarImg, nameBlock);
           const actions = document.createElement('div');
           actions.className = 'slot-actions';
-          actions.appendChild(circleBtn);
 
-          if (isAdmin && status === 'active' && match.p1 && match.p2) {
-            const winBtn = document.createElement('button');
-            winBtn.className = 'win-btn';
-            winBtn.textContent = isWinner ? 'Ganador' : 'Avanzar';
-            winBtn.onclick = () => onDeclareWinner(roundIdx, matchIdx, player);
-            actions.appendChild(winBtn);
+          const btnTeam = document.createElement('button');
+          btnTeam.className = 'btn-team-icon';
+          btnTeam.title = 'Ver equipo Pokémon';
+          btnTeam.onclick = () => onInspectTeam(player);
+          actions.appendChild(btnTeam);
+
+          if (isAdmin && roundIdx === 0 && tournamentStatus === 'open' && onSwapRound1) {
+            const globalSlotIdx = matchIdx * 2 + slotIdx;
+            if (globalSlotIdx > 0) {
+              const btnUp = document.createElement('button');
+              btnUp.className = 'btn btn-outline btn-xs';
+              btnUp.textContent = '↑';
+              btnUp.onclick = () => onSwapRound1(globalSlotIdx, globalSlotIdx - 1);
+              actions.appendChild(btnUp);
+            }
+            if (globalSlotIdx < round.matches.length * 2 - 1) {
+              const btnDown = document.createElement('button');
+              btnDown.className = 'btn btn-outline btn-xs';
+              btnDown.textContent = '↓';
+              btnDown.onclick = () => onSwapRound1(globalSlotIdx, globalSlotIdx + 1);
+              actions.appendChild(btnDown);
+            }
           }
 
-          slot.append(info, actions);
+          if (isAdmin && tournamentStatus === 'active' && match.p1 && match.p2 && !match.winner && onAdvanceWinner) {
+            const btnAdv = document.createElement('button');
+            btnAdv.className = 'btn btn-outline btn-xs';
+            btnAdv.textContent = 'Avanzar';
+            btnAdv.onclick = () => onAdvanceWinner(roundIdx, matchIdx, player);
+            actions.appendChild(btnAdv);
+          }
+
+          slot.append(left, actions);
         }
         card.appendChild(slot);
       });
 
-      matchWrapper.appendChild(card);
-
-      if (!isLastRound) {
-        const connector = document.createElement('div');
-        connector.className = `bracket-connector ${matchIdx % 2 === 0 ? 'top-branch' : 'bottom-branch'}`;
-        matchWrapper.appendChild(connector);
-      }
-
-      matchesList.appendChild(matchWrapper);
+      col.appendChild(card);
     });
 
-    col.appendChild(matchesList);
     container.appendChild(col);
   });
+
+  // Columna final a la derecha con el Ganador / Campeón del torneo
+  const finalRound = rounds[rounds.length - 1];
+  const finalWinner = champion || finalRound?.matches?.[0]?.winner || null;
+
+  if (finalWinner) {
+    const champCol = document.createElement('div');
+    champCol.className = 'bracket-round';
+    champCol.innerHTML = `<div class="round-title" style="color: var(--accent-primary);">GANADOR</div>`;
+
+    const champCard = document.createElement('div');
+    champCard.className = 'match-card champion-bracket-card';
+    champCard.innerHTML = `
+      <div class="match-slot winner" style="padding: 0.75rem;">
+        <div class="slot-player">
+          <img src="${getAvatarUrl(finalWinner.avatar)}" class="avatar-xs" alt="${finalWinner.user}">
+          <div>
+            <div class="player-name" style="font-weight: 700;">${finalWinner.user}</div>
+            <span class="winner-pill">Ganador</span>
+          </div>
+        </div>
+        <button class="btn-team-icon" title="Ver equipo ganador"></button>
+      </div>
+    `;
+    champCard.querySelector('.btn-team-icon').onclick = () => onInspectTeam(finalWinner);
+    champCol.appendChild(champCard);
+    container.appendChild(champCol);
+  }
 }
 
 export function openTeamModal(player) {
@@ -406,6 +416,18 @@ export function renderAdminPanels(tournament, onReinstatePlayer, onDisqualifyPla
   logList.innerHTML = logs.length === 0
     ? '<li class="subtitle">Sin registros aún.</li>'
     : logs.map(entry => `<li><span class="log-time">[${entry.time}]</span> ${entry.message}</li>`).join('');
+
+  const logEl = document.getElementById('audit-log-list');
+  if (logEl) {
+    const logs = t.auditLog || [];
+    logEl.innerHTML = logs.length === 0
+      ? '<span class="subtitle">Sin registros de actividad todavía.</span>'
+      : logs.map(item => `
+          <div class="log-entry">
+            <span class="log-time">[${item.time}]</span> ${item.message}
+          </div>
+        `).join('');
+  }
 }
 
 export function showChampionCelebration(player) {

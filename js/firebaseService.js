@@ -1,11 +1,21 @@
-// Import the functions you need from the SDKs you need
-import { initializeApp } from "firebase/app";
-import { getAnalytics } from "firebase/analytics";
-// TODO: Add SDKs for Firebase products that you want to use
-// https://firebase.google.com/docs/web/setup#available-libraries
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import {
+  getFirestore, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, query, orderBy, arrayUnion, where, getDocs, writeBatch
+} from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
-// Your web app's Firebase configuration
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+// MANTÉN AQUÍ TU CONFIGURACIÓN ACTUAL DE FIREBASE:
 const firebaseConfig = {
   apiKey: "AIzaSyCWsxnWyju4BQf953wzuJu2ucUGxYA8ksg",
   authDomain: "pokechallenge-de93c.firebaseapp.com",
@@ -16,24 +26,86 @@ const firebaseConfig = {
   measurementId: "G-7YL7MW9PEB"
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-const analytics = getAnalytics(app);
+export const ADMIN_EMAIL = "admin@pokechallenge.com";
 
-// --- Autenticación de Administrador ---
-export function watchAdminAuth(callback) {
-  return onAuthStateChanged(auth, (user) => callback(user));
+// Instancia principal para jugadores (index.html)
+const app = initializeApp(firebaseConfig);
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+const googleProvider = new GoogleAuthProvider();
+
+// Instancia aislada exclusivamente para el panel de administración (admin.html)
+const adminApp = initializeApp(firebaseConfig, "PokeChallengeAdminInstance");
+export const adminAuth = getAuth(adminApp);
+// Guarda la sesión de admin en su propia clave del navegador sin afectar la sesión pública
+setPersistence(adminAuth, browserLocalPersistence).catch(() => {});
+
+// --- Autenticación de Jugadores (index.html) ---
+export function watchAuthUser(callback) {
+  return onAuthStateChanged(auth, async (user) => {
+    if (user && user.email?.toLowerCase() === ADMIN_EMAIL) {
+      await signOut(auth);
+      callback(null);
+      return;
+    }
+    callback(user);
+  });
 }
 
-export async function loginAdmin(email, password) {
+export async function registerWithEmail(displayName, email, password) {
+  if (email.trim().toLowerCase() === ADMIN_EMAIL) {
+    throw { code: "auth/admin-email-restricted" };
+  }
+  const cred = await createUserWithEmailAndPassword(auth, email, password);
+  if (displayName) {
+    await updateProfile(cred.user, { displayName: displayName.trim() });
+  }
+  return cred;
+}
+
+export async function loginWithEmail(email, password) {
+  if (email.trim().toLowerCase() === ADMIN_EMAIL) {
+    throw { code: "auth/admin-email-restricted" };
+  }
   return await signInWithEmailAndPassword(auth, email, password);
 }
 
-export async function logoutAdmin() {
+export async function loginWithGoogle() {
+  const cred = await signInWithPopup(auth, googleProvider);
+  if (cred.user?.email?.toLowerCase() === ADMIN_EMAIL) {
+    await signOut(auth);
+    throw { code: "auth/admin-email-restricted" };
+  }
+  return cred;
+}
+
+export async function logoutUser() {
   return await signOut(auth);
 }
 
-// --- Sincronización en Tiempo Real con Firestore ---
+// --- Autenticación Exclusiva de Administrador (admin.html) ---
+export function watchAdminUser(callback) {
+  return onAuthStateChanged(adminAuth, (user) => {
+    if (user && user.email?.toLowerCase() === ADMIN_EMAIL) {
+      callback(user);
+    } else {
+      callback(null);
+    }
+  });
+}
+
+export async function loginAdmin(email, password) {
+  if (email.trim().toLowerCase() !== ADMIN_EMAIL) {
+    throw { code: "auth/not-admin-account" };
+  }
+  return await signInWithEmailAndPassword(adminAuth, email.trim(), password);
+}
+
+export async function logoutAdmin() {
+  return await signOut(adminAuth);
+}
+
+// --- Torneos en Firestore ---
 export function subscribeToTournaments(onUpdateCallback) {
   const q = query(collection(db, "tournaments"), orderBy("createdAt", "desc"));
   return onSnapshot(q, (snapshot) => {
@@ -45,20 +117,100 @@ export function subscribeToTournaments(onUpdateCallback) {
   });
 }
 
-export async function createTournamentInDb(tournamentObj) {
-  const ref = doc(db, "tournaments", tournamentObj.id);
-  await setDoc(ref, {
-    ...tournamentObj,
-    createdAt: Date.now()
-  });
+function sanitizeForFirestore(obj) {
+  return JSON.parse(JSON.stringify(obj, (key, value) => {
+    if (Array.isArray(value)) {
+      // Si un elemento dentro de un array es otro array, lo convierte en objeto seguro
+      return value.map(item => Array.isArray(item) ? { items: item } : item);
+    }
+    return value;
+  }));
 }
 
-export async function updateTournamentInDb(tournamentId, partialData) {
+export async function createTournamentInDb(tournamentObj) {
+  const ref = doc(db, "tournaments", tournamentObj.id);
+  await setDoc(ref, sanitizeForFirestore({
+    ...tournamentObj,
+    createdAt: Date.now()
+  }));
+}
+
+export async function updateTournamentInDb(tournamentId, partialUpdates) {
   const ref = doc(db, "tournaments", tournamentId);
-  await updateDoc(ref, partialData);
+  await updateDoc(ref, sanitizeForFirestore(partialUpdates));
 }
 
 export async function deleteTournamentInDb(tournamentId) {
   const ref = doc(db, "tournaments", tournamentId);
   await deleteDoc(ref);
+}
+
+// --- Tickets y Chat en Vivo ---
+export function subscribeToTickets(onUpdateCallback) {
+  const q = query(collection(db, "tickets"), orderBy("updatedAt", "desc"));
+  return onSnapshot(q, (snapshot) => {
+    const list = [];
+    snapshot.forEach((docSnap) => {
+      list.push({ id: docSnap.id, ...docSnap.data() });
+    });
+    onUpdateCallback(list);
+  });
+}
+
+export async function createSupportTicket(ticketObj) {
+  const ref = doc(db, "tickets", ticketObj.id);
+  await setDoc(ref, {
+    ...ticketObj,
+    status: "open",
+    hiddenByAdmin: false,
+    createdAt: Date.now(),
+    updatedAt: Date.now()
+  });
+}
+
+export async function sendTicketMessage(ticketId, senderRole, senderName, text) {
+  const ref = doc(db, "tickets", ticketId);
+  await updateDoc(ref, {
+    messages: arrayUnion({
+      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      senderRole,
+      senderName,
+      text,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    }),
+    updatedAt: Date.now()
+  });
+}
+
+export async function setTicketStatus(ticketId, status) {
+  const ref = doc(db, "tickets", ticketId);
+  await updateDoc(ref, {
+    status,
+    ...(status === "open" ? { hiddenByAdmin: false } : {}),
+    updatedAt: Date.now()
+  });
+}
+
+export async function setTicketHiddenByAdmin(ticketId, isHidden) {
+  const ref = doc(db, "tickets", ticketId);
+  await updateDoc(ref, {
+    hiddenByAdmin: isHidden,
+    updatedAt: Date.now()
+  });
+}
+
+export async function deleteSupportTicket(ticketId) {
+  const ref = doc(db, "tickets", ticketId);
+  await deleteDoc(ref);
+}
+
+export async function deleteTicketsByTournament(tournamentId) {
+  if (!tournamentId) return;
+  const q = query(collection(db, "tickets"), where("tournamentId", "==", tournamentId));
+  const snap = await getDocs(q);
+  if (snap.empty) return;
+
+  const batch = writeBatch(db);
+  snap.forEach((docSnap) => batch.delete(docSnap.ref));
+  await batch.commit();
 }

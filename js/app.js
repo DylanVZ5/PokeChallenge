@@ -1,14 +1,27 @@
 import { TIMEZONES_LIST, formatLocalTournamentDate } from './mockData.js';
-import { generateBracketRounds, propagateWinner } from './bracketLogic.js';
+import { generateBracketRounds, propagateWinner, swapRound1Slots } from './bracketLogic.js';
 import { renderTournamentsList, renderRegisteredPlayers, renderBracket, openTeamModal, buildTeamFormInputs, renderAdminPanels, showChampionCelebration } from './ui.js';
 import { loadInitialCatalogs, fetchMoveInfoEs } from './pokeApi.js';
 import {
-  watchAdminAuth, loginAdmin, logoutAdmin,
-  subscribeToTournaments, createTournamentInDb, updateTournamentInDb, deleteTournamentInDb
+  watchAuthUser, watchAdminUser, loginWithGoogle, registerWithEmail, loginWithEmail, loginAdmin, logoutUser, logoutAdmin,
+  subscribeToTournaments, createTournamentInDb, updateTournamentInDb, deleteTournamentInDb,
+  subscribeToTickets, createSupportTicket, sendTicketMessage, setTicketStatus,
+  setTicketHiddenByAdmin, deleteSupportTicket, deleteTicketsByTournament
 } from './firebaseService.js';
 
 const isAdminPage = document.body.dataset.page === 'admin';
 const TEN_MINUTES_MS = 10 * 60 * 1000;
+
+let currentUser = null;
+let tournaments = [];
+let activeTournamentId = null;
+let currentView = 'list';
+let lastCelebratedChampionId = null;
+
+// Registrar Service Worker para notificaciones nativas en PC y Móvil
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
 
 // --- Alarma Sonora Constante ---
 let alarmInterval = null;
@@ -47,12 +60,6 @@ function stopContinuousAlarm() {
   document.getElementById('btn-mute-alarm')?.classList.add('hidden');
 }
 
-// --- Estado Global Sincronizado ---
-let tournaments = [];
-let activeTournamentId = null;
-let currentView = 'list';
-let lastCelebratedChampionId = null;
-
 function nowTime() {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
@@ -65,22 +72,39 @@ function getActiveTournament() {
   return tournaments.find(t => t.id === activeTournamentId) || tournaments[0] || null;
 }
 
-function sendBrowserNotification(tournamentId, tag, title, body) {
+function getMyParticipantEntry(t) {
+  if (!t || !currentUser) return null;
+  return (t.participants || []).find(p => p.uid === currentUser.uid) || null;
+}
+
+async function sendSystemNotification(tournamentId, tag, title, body) {
   const notifKey = `pokechallenge_notif_${tournamentId}_${tag}`;
   if (sessionStorage.getItem(notifKey)) return;
 
   if ('Notification' in window && Notification.permission === 'granted') {
-    const notif = new Notification(title, {
+    const options = {
       body,
+      tag: notifKey,
+      renotify: true,
       requireInteraction: true,
-      icon: 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png'
-    });
-    notif.onclick = () => {
-      window.focus();
-      stopContinuousAlarm();
-      notif.close();
+      icon: 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png',
+      vibrate: [250, 100, 250]
     };
-    sessionStorage.setItem(notifKey, '1');
+
+    try {
+      const reg = await navigator.serviceWorker?.ready;
+      if (reg && reg.showNotification) {
+        await reg.showNotification(title, options);
+      } else {
+        const notif = new Notification(title, options);
+        notif.onclick = () => {
+          window.focus();
+          stopContinuousAlarm();
+          notif.close();
+        };
+      }
+      sessionStorage.setItem(notifKey, '1');
+    } catch {}
   }
 }
 
@@ -90,6 +114,7 @@ async function evaluateTournamentClock(t) {
   const start = t.startTimestamp;
   const warningStart = start - TEN_MINUTES_MS;
   const checkinEnd = start + TEN_MINUTES_MS;
+  const myEntry = getMyParticipantEntry(t);
 
   if (now < warningStart) {
     stopContinuousAlarm();
@@ -97,14 +122,22 @@ async function evaluateTournamentClock(t) {
   }
 
   if (now >= warningStart && now < start) {
-    sendBrowserNotification(t.id, 'warn10', `${t.title} comienza en 10 min`, 'Entra a PokeChallenge y confirma tu Check-in.');
-    if (!isAdminPage) startContinuousAlarm();
+    if (!isAdminPage && myEntry && !myEntry.checkedIn) {
+      sendSystemNotification(t.id, 'warn10', `${t.title} comienza en 10 min`, 'Entra a PokeChallenge y confirma tu Check-in.');
+      startContinuousAlarm();
+    } else {
+      stopContinuousAlarm();
+    }
     return 'warning_10m';
   }
 
   if (now >= start && now < checkinEnd) {
-    sendBrowserNotification(t.id, 'start10', `¡${t.title} ha comenzado!`, 'Tienes 10 minutos máximos para hacer Check-in antes de ser eliminado.');
-    if (!isAdminPage) startContinuousAlarm();
+    if (!isAdminPage && myEntry && !myEntry.checkedIn) {
+      sendSystemNotification(t.id, 'start10', `¡${t.title} ha comenzado!`, 'Tienes 10 minutos máximos para hacer Check-in antes de ser eliminado.');
+      startContinuousAlarm();
+    } else {
+      stopContinuousAlarm();
+    }
     return 'started_10m';
   }
 
@@ -142,17 +175,20 @@ function renderApp() {
     const btnBack = document.getElementById('btn-back-list');
     const btnReg = document.getElementById('btn-open-register');
     const banner = document.getElementById('checkin-banner');
+    if (!listSection || !detailSection) return;
 
     if (currentView === 'list') {
       listSection.classList.remove('hidden');
       detailSection.classList.add('hidden');
-      btnBack.classList.add('hidden');
-      btnReg.classList.add('hidden');
-      banner.classList.add('hidden');
+      btnBack?.classList.add('hidden');
+      btnReg?.classList.add('hidden');
+      banner?.classList.add('hidden');
 
+      const gridEl = document.getElementById('tournaments-grid');
       if (tournaments.length === 0) {
-        document.getElementById('tournaments-grid').innerHTML =
-          '<p class="subtitle">No hay torneos activos publicados en este momento.</p>';
+        if (gridEl) {
+          gridEl.innerHTML = '<p class="subtitle">No hay torneos activos publicados en este momento.</p>';
+        }
         return;
       }
 
@@ -173,43 +209,60 @@ function renderApp() {
 
     listSection.classList.add('hidden');
     detailSection.classList.remove('hidden');
-    btnBack.classList.remove('hidden');
-    btnReg.classList.remove('hidden');
+    btnBack?.classList.remove('hidden');
+    btnReg?.classList.remove('hidden');
+
+    const myEntry = getMyParticipantEntry(t);
+    const alreadyRegistered = !!myEntry;
+
+    if (btnReg) {
+      if (alreadyRegistered) {
+        btnReg.textContent = 'Ya estás inscrito';
+        btnReg.disabled = true;
+      } else {
+        btnReg.textContent = '+ Inscribirse';
+        btnReg.disabled = t.status !== 'open';
+      }
+    }
 
     evaluateTournamentClock(t).then(phase => {
-      btnReg.disabled = t.status !== 'open' || phase === 'closed';
+      if (btnReg && !alreadyRegistered && phase === 'closed') {
+        btnReg.disabled = true;
+      }
 
-      if (phase === 'warning_10m' || phase === 'started_10m') {
-        banner.classList.remove('hidden');
-        banner.classList.toggle('urgent', phase === 'started_10m');
-        document.getElementById('checkin-alert-title').textContent =
-          phase === 'warning_10m'
-            ? 'Aviso: El torneo comienza en menos de 10 minutos'
-            : 'Torneo iniciado: Tienes 10 minutos máximos para hacer Check-in';
-        document.getElementById('checkin-alert-msg').textContent =
-          'Confirma tu asistencia ahora o serás eliminado automáticamente.';
-
-        const sel = document.getElementById('checkin-player-select');
-        const unconfirmed = (t.participants || []).filter(p => !p.checkedIn);
-        sel.innerHTML = unconfirmed.length
-          ? unconfirmed.map(p => `<option value="${p.id}">${p.user}</option>`).join('')
-          : '<option value="">Todos confirmados</option>';
-        document.getElementById('btn-do-checkin').disabled = unconfirmed.length === 0;
-        if (unconfirmed.length === 0) stopContinuousAlarm();
-      } else {
-        banner.classList.add('hidden');
+      if (banner) {
+        if (alreadyRegistered && !myEntry.checkedIn && (phase === 'warning_10m' || phase === 'started_10m')) {
+          banner.classList.remove('hidden');
+          banner.classList.toggle('urgent', phase === 'started_10m');
+          const alertTitle = document.getElementById('checkin-alert-title');
+          if (alertTitle) {
+            alertTitle.textContent = phase === 'warning_10m'
+              ? `Aviso para ${myEntry.user}: El torneo comienza en menos de 10 minutos`
+              : `¡Torneo iniciado, ${myEntry.user}! Tienes 10 minutos máximos para confirmar`;
+          }
+        } else {
+          banner.classList.add('hidden');
+        }
       }
     });
 
-    document.getElementById('tournament-title').textContent = t.title;
-    document.getElementById('tournament-desc').textContent = t.description;
+    const titleEl = document.getElementById('tournament-title');
+    if (titleEl) titleEl.textContent = t.title;
+    const descEl = document.getElementById('tournament-desc');
+    if (descEl) descEl.textContent = t.description;
     const formatEl = document.getElementById('detail-format-pill');
     if (formatEl) formatEl.textContent = t.format;
 
-    document.getElementById('detail-date').textContent = formatLocalTournamentDate(t.startTimestamp);
-    document.getElementById('participant-counter').textContent = (t.participants || []).length;
-    document.getElementById('detail-status-badge').textContent =
-      t.status === 'open' ? 'Inscripciones Abiertas' : 'Torneo en Curso';
+    const dateEl = document.getElementById('detail-date');
+    if (dateEl) dateEl.textContent = formatLocalTournamentDate(t.startTimestamp);
+    const countEl = document.getElementById('participant-counter');
+    if (countEl) countEl.textContent = (t.participants || []).length;
+    const badgeEl = document.getElementById('detail-status-badge');
+    if (badgeEl) {
+      badgeEl.textContent = t.champion
+        ? 'Torneo Finalizado'
+        : (t.status === 'open' ? 'Inscripciones Abiertas' : 'Torneo en Curso');
+    }
 
     if (t.champion && t.champion.id !== lastCelebratedChampionId) {
       lastCelebratedChampionId = t.champion.id;
@@ -217,27 +270,37 @@ function renderApp() {
     }
 
     renderRegisteredPlayers(t.participants || [], (player) => openTeamModal(player));
-    renderBracket(t.rounds || [], false, t.status, (player) => openTeamModal(player), null);
+    renderBracket(t.rounds || [], false, t.status, (player) => openTeamModal(player), null, null, t.champion || null);
   } else {
     // Vista Admin
     const select = document.getElementById('admin-tournament-select');
-    select.innerHTML = tournaments.length
-      ? tournaments.map(t => `<option value="${t.id}" ${t.id === activeTournamentId ? 'selected' : ''}>${t.title}</option>`).join('')
-      : '<option value="">Sin torneos creados</option>';
+    if (select) {
+      select.innerHTML = tournaments.length
+        ? tournaments.map(t => `<option value="${t.id}" ${t.id === activeTournamentId ? 'selected' : ''}>${t.title}</option>`).join('')
+        : '<option value="">Sin torneos creados</option>';
+    }
 
     const t = getActiveTournament();
     if (!t) {
-      document.getElementById('admin-selected-title').textContent = 'Crea tu primer torneo';
-      document.getElementById('bracket-container').innerHTML = '';
+      const selTitle = document.getElementById('admin-selected-title');
+      if (selTitle) selTitle.textContent = 'Crea tu primer torneo';
+      const brk = document.getElementById('bracket-container');
+      if (brk) brk.innerHTML = '';
       return;
     }
 
     activeTournamentId = t.id;
     evaluateTournamentClock(t);
 
-    document.getElementById('admin-selected-title').textContent = t.title;
-    document.getElementById('tournament-status-badge').textContent =
-      t.status === 'open' ? 'Inscripciones Abiertas' : 'Torneo en Curso';
+    const selTitle = document.getElementById('admin-selected-title');
+    if (selTitle) selTitle.textContent = t.title;
+
+    const statusBadge = document.getElementById('tournament-status-badge');
+    if (statusBadge) {
+      statusBadge.textContent = t.champion
+        ? 'Torneo Finalizado'
+        : (t.status === 'open' ? 'Inscripciones Abiertas' : 'Torneo en Curso');
+    }
 
     const clockInfo = document.getElementById('admin-clock-info');
     if (clockInfo) {
@@ -259,9 +322,18 @@ function renderApp() {
           updates.champion = winner;
           newLogs.unshift(buildLogEntry(`${winner.user} se coronó campeón del torneo.`));
           showChampionCelebration(winner);
+          await deleteTicketsByTournament(t.id);
         }
         await updateTournamentInDb(t.id, updates);
-      }
+      },
+      async (idxA, idxB) => {
+        const reordered = swapRound1Slots(t.rounds, idxA, idxB);
+        await updateTournamentInDb(t.id, {
+          rounds: reordered,
+          auditLog: [buildLogEntry('Administrador reordenó posiciones en Ronda 1.'), ...(t.auditLog || [])]
+        });
+      },
+      t.champion || null
     );
 
     renderAdminPanels(
@@ -327,7 +399,32 @@ setInterval(() => {
 }, 1000);
 
 document.addEventListener('DOMContentLoaded', async () => {
-  // Escuchar cambios en tiempo real desde Firestore
+  // Sesiones completamente separadas entre página pública y panel de administración
+  if (!isAdminPage) {
+    watchAuthUser((user) => {
+      currentUser = user;
+      const loginBtn = document.getElementById('btn-open-auth');
+      const profilePill = document.getElementById('user-profile-pill');
+      if (user) {
+        loginBtn?.classList.add('hidden');
+        profilePill?.classList.remove('hidden');
+        const nameEl = document.getElementById('user-display-name');
+        if (nameEl) nameEl.textContent = user.displayName || user.email;
+      } else {
+        loginBtn?.classList.remove('hidden');
+        profilePill?.classList.add('hidden');
+      }
+      renderApp();
+    });
+  } else {
+    watchAdminUser((adminUser) => {
+      currentUser = adminUser;
+      const loginOverlay = document.getElementById('admin-login-overlay');
+      if (loginOverlay) loginOverlay.classList.toggle('hidden', !!adminUser);
+      renderApp();
+    });
+  }
+
   subscribeToTournaments((dbTournaments) => {
     tournaments = dbTournaments;
     if (!activeTournamentId && tournaments.length > 0) {
@@ -337,40 +434,474 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   document.querySelectorAll('[data-close]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.getElementById(btn.dataset.close).classList.add('hidden');
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      document.getElementById(btn.dataset.close)?.classList.add('hidden');
     });
   });
 
+  // --- Lógica de Soporte y Chat en Vivo ---
+  let allTickets = [];
+  let activeTicketId = null;
+  let supportSubView = 'list';
+  let showingHiddenTickets = false;
+
+  function getSavedLocalTicketIds() {
+    try {
+      return JSON.parse(localStorage.getItem('pokechallenge_ticket_ids') || '[]');
+    } catch {
+      return [];
+    }
+  }
+  function saveLocalTicketId(id) {
+    const ids = new Set(getSavedLocalTicketIds());
+    ids.add(id);
+    localStorage.setItem('pokechallenge_ticket_ids', JSON.stringify([...ids]));
+  }
+  function removeLocalTicketId(id) {
+    const ids = getSavedLocalTicketIds().filter(x => x !== id);
+    localStorage.setItem('pokechallenge_ticket_ids', JSON.stringify(ids));
+  }
+
+  function renderChatBubbles(containerEl, messages) {
+    if (!containerEl) return;
+    containerEl.innerHTML = '';
+    (messages || []).forEach(m => {
+      const bubble = document.createElement('div');
+      bubble.className = `chat-bubble ${m.senderRole === 'admin' ? 'bubble-admin' : 'bubble-player'}`;
+
+      const meta = document.createElement('div');
+      meta.className = 'bubble-meta';
+      meta.innerHTML = `<strong>${m.senderName}</strong> • ${m.time}`;
+
+      const body = document.createElement('div');
+      body.className = 'bubble-text';
+      body.textContent = m.text;
+
+      bubble.append(meta, body);
+      containerEl.appendChild(bubble);
+    });
+    containerEl.scrollTop = containerEl.scrollHeight;
+  }
+
+  function renderPlayerSupportModal() {
+    const listView = document.getElementById('my-tickets-list-view');
+    const formView = document.getElementById('new-ticket-form');
+    const chatView = document.getElementById('player-chat-view');
+    const tabList = document.getElementById('tab-my-tickets');
+    const tabNew = document.getElementById('tab-new-ticket');
+    if (!listView || !formView || !chatView) return;
+
+    tabList?.classList.toggle('active-tab', supportSubView === 'list' || supportSubView === 'chat');
+    tabNew?.classList.toggle('active-tab', supportSubView === 'new');
+
+    if (supportSubView === 'new') {
+      listView.classList.add('hidden');
+      formView.classList.remove('hidden');
+      chatView.classList.add('hidden');
+      return;
+    }
+
+    if (supportSubView === 'chat' && activeTicketId) {
+      const myTicket = allTickets.find(t => t.id === activeTicketId);
+      if (myTicket) {
+        listView.classList.add('hidden');
+        formView.classList.add('hidden');
+        chatView.classList.remove('hidden');
+        const subjEl = document.getElementById('player-chat-subject');
+        if (subjEl) subjEl.textContent = myTicket.subject;
+        const statusBadge = document.getElementById('player-chat-status');
+        if (statusBadge) {
+          statusBadge.textContent = myTicket.status === 'open' ? 'Abierto' : 'Cerrado';
+          statusBadge.className = `badge ${myTicket.status === 'open' ? 'badge-open' : 'badge-active'}`;
+        }
+        renderChatBubbles(document.getElementById('player-chat-messages'), myTicket.messages);
+        const chatInp = document.getElementById('player-chat-input');
+        if (chatInp) chatInp.disabled = myTicket.status !== 'open';
+        return;
+      }
+    }
+
+    supportSubView = 'list';
+    listView.classList.remove('hidden');
+    formView.classList.add('hidden');
+    chatView.classList.add('hidden');
+
+    const localIds = getSavedLocalTicketIds();
+    const myTickets = allTickets.filter(tk =>
+      (currentUser && tk.uid === currentUser.uid) || localIds.includes(tk.id)
+    );
+
+    const container = document.getElementById('user-tickets-container');
+    if (!container) return;
+    container.innerHTML = '';
+
+    if (myTickets.length === 0) {
+      container.innerHTML = `
+        <div class="empty-tickets-box">
+          <p class="subtitle" style="margin: 0;">No hay tickets activos en tu cuenta.</p>
+        </div>
+      `;
+      return;
+    }
+
+    myTickets.forEach(tk => {
+      const item = document.createElement('div');
+      item.className = 'ticket-item';
+      item.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+          <strong>${tk.subject}</strong>
+          <div style="display:flex; align-items:center; gap:0.4rem;">
+            <span class="badge ${tk.status === 'open' ? 'badge-open' : 'badge-active'}">
+              ${tk.status === 'open' ? 'Abierto' : 'Cerrado'}
+            </span>
+            <button class="btn btn-danger btn-sm btn-del-tk" title="Eliminar ticket">✕</button>
+          </div>
+        </div>
+        <div class="subtitle" style="font-size:0.78rem; margin-top:0.25rem;">
+          Usuario: ${tk.user} • ${(tk.messages || []).length} mensajes
+        </div>
+      `;
+      item.querySelector('.btn-del-tk').onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm('¿Eliminar este ticket permanentemente?')) return;
+        removeLocalTicketId(tk.id);
+        await deleteSupportTicket(tk.id);
+      };
+      item.onclick = () => {
+        activeTicketId = tk.id;
+        supportSubView = 'chat';
+        renderPlayerSupportModal();
+      };
+      container.appendChild(item);
+    });
+  }
+
+  function renderAdminTicketsSidebar() {
+    const openCount = allTickets.filter(t => t.status === 'open' && !t.hiddenByAdmin).length;
+    const hiddenCount = allTickets.filter(t => !!t.hiddenByAdmin).length;
+
+    const badge = document.getElementById('open-tickets-badge');
+    if (badge) badge.textContent = `${openCount} Abiertos`;
+
+    const toggleBtn = document.getElementById('btn-toggle-hidden-tickets');
+    if (toggleBtn) {
+      toggleBtn.textContent = showingHiddenTickets
+        ? '← Volver a Visibles'
+        : `Ver Ocultos (${hiddenCount})`;
+      toggleBtn.classList.toggle('active-tab', showingHiddenTickets);
+    }
+
+    const filtered = allTickets.filter(t =>
+      showingHiddenTickets ? !!t.hiddenByAdmin : !t.hiddenByAdmin
+    );
+
+    const listEl = document.getElementById('admin-tickets-list');
+    if (!listEl) return;
+
+    listEl.innerHTML = filtered.length === 0
+      ? `<span class="subtitle">${showingHiddenTickets ? 'No hay tickets ocultos.' : 'No hay reclamos visibles.'}</span>`
+      : filtered.map(tk => `
+          <div class="ticket-item ${tk.id === activeTicketId ? 'active' : ''}" data-ticket-id="${tk.id}">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong>${tk.user}</strong>
+              <span class="badge ${tk.status === 'open' ? 'badge-open' : ''}">${tk.status === 'open' ? 'Abierto' : 'Cerrado'}</span>
+            </div>
+            <div class="subtitle" style="font-size:0.78rem;">${tk.subject}</div>
+          </div>
+        `).join('');
+
+    listEl.querySelectorAll('.ticket-item').forEach(el => {
+      el.onclick = () => {
+        activeTicketId = el.dataset.ticketId;
+        renderAdminTicketsSidebar();
+        renderAdminActiveTicket();
+      };
+    });
+  }
+
+  function renderAdminActiveTicket() {
+    const emptyEl = document.getElementById('admin-chat-empty');
+    const activeEl = document.getElementById('admin-chat-active');
+    if (!emptyEl || !activeEl) return;
+
+    const tk = allTickets.find(x => x.id === activeTicketId);
+    if (!tk) {
+      emptyEl.classList.remove('hidden');
+      activeEl.classList.add('hidden');
+      return;
+    }
+
+    emptyEl.classList.add('hidden');
+    activeEl.classList.remove('hidden');
+    const titleEl = document.getElementById('admin-chat-header-title');
+    if (titleEl) titleEl.textContent = tk.user;
+    const subEl = document.getElementById('admin-chat-header-sub');
+    if (subEl) subEl.textContent = tk.subject;
+
+    const closeBtn = document.getElementById('btn-admin-close-ticket');
+    const reopenBtn = document.getElementById('btn-admin-reopen-ticket');
+    const hideBtn = document.getElementById('btn-admin-hide-ticket');
+
+    if (tk.status === 'open') {
+      closeBtn?.classList.remove('hidden');
+      reopenBtn?.classList.add('hidden');
+      hideBtn?.classList.add('hidden');
+    } else {
+      closeBtn?.classList.add('hidden');
+      reopenBtn?.classList.remove('hidden');
+      hideBtn?.classList.remove('hidden');
+      if (hideBtn) hideBtn.textContent = tk.hiddenByAdmin ? 'Mostrar en lista' : 'Ocultar Ticket';
+    }
+
+    const adminInp = document.getElementById('admin-chat-input');
+    if (adminInp) adminInp.disabled = tk.status !== 'open';
+    renderChatBubbles(document.getElementById('admin-chat-messages'), tk.messages);
+  }
+
+  subscribeToTickets((tickets) => {
+    allTickets = tickets;
+    if (!isAdminPage) {
+      renderPlayerSupportModal();
+    } else {
+      renderAdminTicketsSidebar();
+      renderAdminActiveTicket();
+    }
+  });
+
+  // =========================================================================
+  // EVENTOS DE LA PÁGINA PÚBLICA (index.html)
+  // =========================================================================
   if (!isAdminPage) {
     const catalogs = await loadInitialCatalogs();
     buildTeamFormInputs(catalogs);
 
-    const goHome = () => { currentView = 'list'; renderApp(); };
-    document.getElementById('btn-home').addEventListener('click', goHome);
-    document.getElementById('btn-back-list').addEventListener('click', goHome);
+    let pendingRegisterAfterAuth = false;
+    const authModal = document.getElementById('auth-modal');
+    const loginFormEl = document.getElementById('user-login-form');
+    const signupFormEl = document.getElementById('user-register-form');
+    const tabAuthLogin = document.getElementById('tab-auth-login');
+    const tabAuthRegister = document.getElementById('tab-auth-register');
 
-    document.getElementById('btn-open-register').addEventListener('click', () => {
-      document.getElementById('register-modal').classList.remove('hidden');
+    function setAuthTab(mode) {
+      const isLogin = mode === 'login';
+      const titleEl = document.getElementById('auth-modal-title');
+      if (titleEl) titleEl.textContent = isLogin ? 'Iniciar Sesión' : 'Crear Cuenta';
+      tabAuthLogin?.classList.toggle('active-tab', isLogin);
+      tabAuthRegister?.classList.toggle('active-tab', !isLogin);
+      loginFormEl?.classList.toggle('hidden', !isLogin);
+      signupFormEl?.classList.toggle('hidden', isLogin);
+      const err1 = document.getElementById('user-auth-error');
+      const err2 = document.getElementById('user-signup-error');
+      if (err1) err1.textContent = '';
+      if (err2) err2.textContent = '';
+    }
+
+    function onUserAuthenticatedSuccess() {
+      authModal?.classList.add('hidden');
+      if (pendingRegisterAfterAuth) {
+        pendingRegisterAfterAuth = false;
+        const t = getActiveTournament();
+        if (t && !getMyParticipantEntry(t)) {
+          const regUserInp = document.getElementById('reg-user');
+          if (regUserInp && !regUserInp.value && currentUser?.displayName) {
+            regUserInp.value = currentUser.displayName;
+          }
+          document.getElementById('register-modal')?.classList.remove('hidden');
+        }
+      }
+    }
+
+    document.getElementById('btn-open-auth')?.addEventListener('click', () => {
+      pendingRegisterAfterAuth = false;
+      setAuthTab('login');
+      authModal?.classList.remove('hidden');
     });
 
-    document.getElementById('btn-mute-alarm').addEventListener('click', () => {
+    tabAuthLogin?.addEventListener('click', () => setAuthTab('login'));
+    tabAuthRegister?.addEventListener('click', () => setAuthTab('register'));
+
+    loginFormEl?.addEventListener('submit', async () => {
+      const errEl = document.getElementById('user-auth-error');
+      if (errEl) errEl.textContent = '';
+      try {
+        await loginWithEmail(
+          document.getElementById('login-email').value.trim(),
+          document.getElementById('login-password').value
+        );
+        loginFormEl.reset();
+        onUserAuthenticatedSuccess();
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = err.code === 'auth/admin-email-restricted'
+            ? 'La cuenta de administración solo puede utilizarse en el panel de admin.'
+            : `No se pudo iniciar sesión (${err.code}).`;
+        }
+      }
+    });
+
+    signupFormEl?.addEventListener('submit', async () => {
+      const errEl = document.getElementById('user-signup-error');
+      if (errEl) errEl.textContent = '';
+      try {
+        const nameVal = document.getElementById('signup-name').value.trim();
+        await registerWithEmail(
+          nameVal,
+          document.getElementById('signup-email').value.trim(),
+          document.getElementById('signup-password').value
+        );
+        const dispEl = document.getElementById('user-display-name');
+        if (dispEl) dispEl.textContent = nameVal;
+        signupFormEl.reset();
+        onUserAuthenticatedSuccess();
+      } catch (err) {
+        if (errEl) {
+          if (err.code === 'auth/admin-email-restricted') {
+            errEl.textContent = 'Este correo está reservado para administración.';
+          } else if (err.code === 'auth/email-already-in-use') {
+            errEl.textContent = 'Ese correo ya está registrado. Inicia sesión en la otra pestaña.';
+          } else {
+            errEl.textContent = `Error al crear cuenta (${err.code}).`;
+          }
+        }
+      }
+    });
+
+    document.getElementById('btn-google-login')?.addEventListener('click', async () => {
+      try {
+        await loginWithGoogle();
+        onUserAuthenticatedSuccess();
+      } catch (err) {
+        alert(
+          err.code === 'auth/admin-email-restricted'
+            ? 'La cuenta de administración solo puede utilizarse en el panel de admin.'
+            : `No se pudo iniciar sesión con Google (${err.code}).`
+        );
+      }
+    });
+
+    document.getElementById('btn-user-logout')?.addEventListener('click', () => logoutUser());
+
+    const goHome = () => { currentView = 'list'; renderApp(); };
+    document.getElementById('btn-home')?.addEventListener('click', goHome);
+    document.getElementById('btn-back-list')?.addEventListener('click', goHome);
+
+    document.getElementById('btn-open-support')?.addEventListener('click', () => {
+      document.getElementById('register-modal')?.classList.add('hidden');
+      supportSubView = 'list';
+      renderPlayerSupportModal();
+      document.getElementById('support-modal')?.classList.remove('hidden');
+      const tkUserInp = document.getElementById('ticket-user');
+      if (tkUserInp && currentUser && !tkUserInp.value) {
+        tkUserInp.value = currentUser.displayName || '';
+      }
+    });
+
+    document.getElementById('tab-my-tickets')?.addEventListener('click', () => {
+      supportSubView = 'list';
+      renderPlayerSupportModal();
+    });
+
+    document.getElementById('tab-new-ticket')?.addEventListener('click', () => {
+      supportSubView = 'new';
+      const tkUserInp = document.getElementById('ticket-user');
+      if (tkUserInp && currentUser && !tkUserInp.value) {
+        tkUserInp.value = currentUser.displayName || '';
+      }
+      renderPlayerSupportModal();
+    });
+
+    document.getElementById('btn-back-to-tickets')?.addEventListener('click', () => {
+      supportSubView = 'list';
+      renderPlayerSupportModal();
+    });
+
+    document.getElementById('btn-open-register')?.addEventListener('click', () => {
+      if (!currentUser) {
+        pendingRegisterAfterAuth = true;
+        setAuthTab('register');
+        authModal?.classList.remove('hidden');
+        return;
+      }
+      const t = getActiveTournament();
+      if (getMyParticipantEntry(t)) {
+        return alert('Ya estás inscrito en este torneo con esta cuenta.');
+      }
+      document.getElementById('support-modal')?.classList.add('hidden');
+      const regUserInp = document.getElementById('reg-user');
+      if (regUserInp && !regUserInp.value && currentUser.displayName) {
+        regUserInp.value = currentUser.displayName;
+      }
+      document.getElementById('register-modal')?.classList.remove('hidden');
+    });
+
+    document.getElementById('btn-mute-alarm')?.addEventListener('click', () => {
       alarmMuted = true;
       stopContinuousAlarm();
     });
 
-    document.getElementById('btn-do-checkin').addEventListener('click', async () => {
+    document.getElementById('btn-do-checkin')?.addEventListener('click', async () => {
       const t = getActiveTournament();
-      const playerId = document.getElementById('checkin-player-select').value;
-      const participants = (t.participants || []).map(p => p.id === playerId ? { ...p, checkedIn: true } : p);
-      const target = participants.find(p => p.id === playerId);
-      if (target) {
-        stopContinuousAlarm();
-        await updateTournamentInDb(t.id, {
-          participants,
-          auditLog: [buildLogEntry(`${target.user} confirmó su Check-in.`), ...(t.auditLog || [])]
-        });
-      }
+      const myEntry = getMyParticipantEntry(t);
+      if (!myEntry) return;
+
+      const participants = (t.participants || []).map(p =>
+        p.uid === currentUser.uid ? { ...p, checkedIn: true } : p
+      );
+      stopContinuousAlarm();
+      await updateTournamentInDb(t.id, {
+        participants,
+        auditLog: [buildLogEntry(`${myEntry.user} confirmó su Check-in.`), ...(t.auditLog || [])]
+      });
+    });
+
+    document.getElementById('new-ticket-form')?.addEventListener('submit', async () => {
+      const user = document.getElementById('ticket-user').value.trim();
+      const subject = document.getElementById('ticket-subject').value;
+      const msg = document.getElementById('ticket-initial-msg').value.trim();
+      if (!user || !msg) return;
+
+      const currentT = getActiveTournament();
+      const ticketId = `tk-${Date.now()}`;
+      await createSupportTicket({
+        id: ticketId,
+        tournamentId: currentT ? currentT.id : null,
+        uid: currentUser ? currentUser.uid : null,
+        user,
+        subject,
+        messages: [{
+          id: `msg-${Date.now()}`,
+          senderRole: 'player',
+          senderName: user,
+          text: msg,
+          time: nowTime()
+        }]
+      });
+      saveLocalTicketId(ticketId);
+      activeTicketId = ticketId;
+      supportSubView = 'chat';
+      document.getElementById('new-ticket-form')?.reset();
+      renderPlayerSupportModal();
+    });
+
+    document.getElementById('player-chat-reply-form')?.addEventListener('submit', async () => {
+      const input = document.getElementById('player-chat-input');
+      const tk = allTickets.find(x => x.id === activeTicketId);
+      if (!tk || !input || !input.value.trim()) return;
+      const text = input.value.trim();
+      input.value = '';
+      await sendTicketMessage(tk.id, 'player', tk.user, text);
+    });
+
+    document.getElementById('btn-delete-my-ticket')?.addEventListener('click', async () => {
+      if (!activeTicketId) return;
+      if (!confirm('¿Seguro que deseas eliminar este ticket?')) return;
+      const idToDel = activeTicketId;
+      activeTicketId = null;
+      removeLocalTicketId(idToDel);
+      supportSubView = 'list';
+      await deleteSupportTicket(idToDel);
+      renderPlayerSupportModal();
     });
 
     const successModal = document.getElementById('registration-success-modal');
@@ -379,21 +910,28 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const handleAcceptNotifications = async () => {
       if ('Notification' in window) await Notification.requestPermission();
-      successModal.classList.add('hidden');
+      successModal?.classList.add('hidden');
     };
 
-    document.getElementById('btn-notif-yes').addEventListener('click', handleAcceptNotifications);
-    document.getElementById('btn-notif-reconsider').addEventListener('click', handleAcceptNotifications);
-    document.getElementById('btn-notif-no').addEventListener('click', () => {
-      step1.classList.add('hidden');
-      step2.classList.remove('hidden');
+    document.getElementById('btn-notif-yes')?.addEventListener('click', handleAcceptNotifications);
+    document.getElementById('btn-notif-reconsider')?.addEventListener('click', handleAcceptNotifications);
+    document.getElementById('btn-notif-no')?.addEventListener('click', () => {
+      step1?.classList.add('hidden');
+      step2?.classList.remove('hidden');
     });
-    document.getElementById('btn-notif-confirm-deny').addEventListener('click', () => {
-      successModal.classList.add('hidden');
+    document.getElementById('btn-notif-confirm-deny')?.addEventListener('click', () => {
+      successModal?.classList.add('hidden');
     });
 
-    document.getElementById('register-form').addEventListener('submit', async (e) => {
+    document.getElementById('register-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (!currentUser) return alert('Debes iniciar sesión para inscribirte.');
+
+      const t = getActiveTournament();
+      if (getMyParticipantEntry(t)) {
+        return alert('Esta cuenta ya está inscrita en el torneo.');
+      }
+
       const submitBtn = e.target.querySelector('button[type="submit"]');
       submitBtn.disabled = true;
       submitBtn.textContent = 'Guardando en la nube...';
@@ -454,12 +992,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
       }
 
-      const t = getActiveTournament();
       const userVal = document.getElementById('reg-user').value;
       const ignVal = document.getElementById('reg-ign').value;
 
       const newPlayer = {
         id: `p-${Date.now()}`,
+        uid: currentUser.uid,
         user: userVal,
         ign: ignVal,
         avatar: document.getElementById('reg-avatar').value,
@@ -475,54 +1013,91 @@ document.addEventListener('DOMContentLoaded', async () => {
         auditLog: [buildLogEntry(`${newPlayer.user} se inscribió al torneo.`), ...(t.auditLog || [])]
       });
 
-      document.getElementById('register-modal').classList.add('hidden');
+      document.getElementById('register-modal')?.classList.add('hidden');
       e.target.reset();
       submitBtn.disabled = false;
       submitBtn.textContent = 'Confirmar Inscripción';
 
-      document.getElementById('reg-summary-box').innerHTML = `
-        <div><strong>Torneo:</strong> ${t.title}</div>
-        <div><strong>Entrenador:</strong> ${userVal} (IGN: ${ignVal})</div>
-        <div><strong>Equipo:</strong> ${team.map(p => p.pokemon).join(' • ')}</div>
-      `;
-      step1.classList.remove('hidden');
-      step2.classList.add('hidden');
-      successModal.classList.remove('hidden');
+      const summaryBox = document.getElementById('reg-summary-box');
+      if (summaryBox) {
+        summaryBox.innerHTML = `
+          <div><strong>Torneo:</strong> ${t.title}</div>
+          <div><strong>Entrenador:</strong> ${userVal} (IGN: ${ignVal})</div>
+          <div><strong>Equipo:</strong> ${team.map(p => p.pokemon).join(' • ')}</div>
+        `;
+      }
+      step1?.classList.remove('hidden');
+      step2?.classList.add('hidden');
+      successModal?.classList.remove('hidden');
     });
   }
 
+  // =========================================================================
+  // EVENTOS DEL PANEL DE ADMINISTRACIÓN (admin.html)
+  // =========================================================================
   if (isAdminPage) {
-    // Controlar acceso de Administrador
-    const loginOverlay = document.getElementById('admin-login-overlay');
-    watchAdminAuth((user) => {
-      loginOverlay.classList.toggle('hidden', !!user);
-    });
-
-    document.getElementById('admin-login-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
+    document.getElementById('admin-login-form')?.addEventListener('submit', async () => {
       const errEl = document.getElementById('admin-login-error');
-      errEl.textContent = '';
+      if (errEl) errEl.textContent = '';
       try {
         await loginAdmin(
           document.getElementById('admin-email').value,
           document.getElementById('admin-password').value
         );
       } catch (err) {
-        errEl.textContent = `Error (${err.code}): Verifica tu correo, contraseña y dominios autorizados.`;
+        if (errEl) {
+          errEl.textContent = err.code === 'auth/not-admin-account'
+            ? 'Acceso denegado: solo se permite la cuenta de administración.'
+            : `Error (${err.code}): Verifica tu correo y contraseña.`;
+        }
       }
     });
 
     document.getElementById('btn-logout-admin')?.addEventListener('click', () => logoutAdmin());
 
-    const tzSelect = document.getElementById('new-t-timezone');
-    tzSelect.innerHTML = TIMEZONES_LIST.map(tz => `<option value="${tz.offset}">${tz.label}</option>`).join('');
+    const tzOptions = TIMEZONES_LIST.map(tz => `<option value="${tz.offset}">${tz.label}</option>`).join('');
+    const newTzEl = document.getElementById('new-t-timezone');
+    const editTzEl = document.getElementById('edit-t-timezone');
+    if (newTzEl) newTzEl.innerHTML = tzOptions;
+    if (editTzEl) editTzEl.innerHTML = tzOptions;
 
-    document.getElementById('btn-open-create-tournament').addEventListener('click', () => {
-      document.getElementById('create-tournament-modal').classList.remove('hidden');
+    function fillDateTimeInputsFromTimestamp(timestampMs, offsetStr, dateInputId, timeInputId, tzSelectId) {
+      const tzSelect = document.getElementById(tzSelectId);
+      if (tzSelect && [...tzSelect.options].some(opt => opt.value === offsetStr)) {
+        tzSelect.value = offsetStr;
+      }
+
+      const sign = offsetStr.startsWith('-') ? -1 : 1;
+      const [offH, offM] = offsetStr.slice(1).split(':').map(Number);
+      const totalOffsetMs = sign * (offH * 60 + offM) * 60 * 1000;
+      const shiftedDate = new Date(timestampMs + totalOffsetMs);
+
+      const yyyy = shiftedDate.getUTCFullYear();
+      const mm = String(shiftedDate.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(shiftedDate.getUTCDate()).padStart(2, '0');
+      const hh = String(shiftedDate.getUTCHours()).padStart(2, '0');
+      const min = String(shiftedDate.getUTCMinutes()).padStart(2, '0');
+
+      const dInp = document.getElementById(dateInputId);
+      const tInp = document.getElementById(timeInputId);
+      if (dInp) dInp.value = `${yyyy}-${mm}-${dd}`;
+      if (tInp) tInp.value = `${hh}:${min}`;
+    }
+
+    function getLocalOffsetString() {
+      const offsetMins = -new Date().getTimezoneOffset();
+      const sign = offsetMins >= 0 ? '+' : '-';
+      const absH = String(Math.floor(Math.abs(offsetMins) / 60)).padStart(2, '0');
+      const absM = String(Math.abs(offsetMins) % 60).padStart(2, '0');
+      return `${sign}${absH}:${absM}`;
+    }
+
+    document.getElementById('btn-open-create-tournament')?.addEventListener('click', () => {
+      fillDateTimeInputsFromTimestamp(Date.now(), getLocalOffsetString(), 'new-t-date', 'new-t-time', 'new-t-timezone');
+      document.getElementById('create-tournament-modal')?.classList.remove('hidden');
     });
 
-    document.getElementById('create-tournament-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
+    document.getElementById('create-tournament-form')?.addEventListener('submit', async (e) => {
       const dateVal = document.getElementById('new-t-date').value;
       const timeVal = document.getElementById('new-t-time').value;
       const offsetVal = document.getElementById('new-t-timezone').value;
@@ -534,6 +1109,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         description: document.getElementById('new-t-desc').value,
         format: document.getElementById('new-t-format').value,
         startTimestamp,
+        timezoneOffset: offsetVal,
         status: 'open',
         checkinAutoProcessed: false,
         participants: [],
@@ -544,69 +1120,90 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       await createTournamentInDb(newTournament);
       activeTournamentId = newTournament.id;
-      document.getElementById('create-tournament-modal').classList.add('hidden');
+      document.getElementById('create-tournament-modal')?.classList.add('hidden');
       e.target.reset();
     });
 
-    document.getElementById('admin-tournament-select').addEventListener('change', (e) => {
+    document.getElementById('btn-open-edit-time')?.addEventListener('click', () => {
+      const t = getActiveTournament();
+      if (!t) return;
+      const tournamentOffset = t.timezoneOffset || getLocalOffsetString();
+      fillDateTimeInputsFromTimestamp(t.startTimestamp, tournamentOffset, 'edit-t-date', 'edit-t-time', 'edit-t-timezone');
+      document.getElementById('edit-time-modal')?.classList.remove('hidden');
+    });
+
+    document.getElementById('edit-time-form')?.addEventListener('submit', async (e) => {
+      const t = getActiveTournament();
+      if (!t) return;
+      const dateVal = document.getElementById('edit-t-date').value;
+      const timeVal = document.getElementById('edit-t-time').value;
+      const offsetVal = document.getElementById('edit-t-timezone').value;
+      const newTimestamp = new Date(`${dateVal}T${timeVal}:00${offsetVal}`).getTime();
+
+      await updateTournamentInDb(t.id, {
+        startTimestamp: newTimestamp,
+        timezoneOffset: offsetVal,
+        checkinAutoProcessed: false,
+        auditLog: [buildLogEntry('Administrador modificó el horario de inicio.'), ...(t.auditLog || [])]
+      });
+      document.getElementById('edit-time-modal')?.classList.add('hidden');
+      e.target.reset();
+    });
+
+    document.getElementById('admin-tournament-select')?.addEventListener('change', (e) => {
       activeTournamentId = e.target.value;
       renderApp();
     });
 
-    document.getElementById('btn-delay-15m').addEventListener('click', async () => {
-      const t = getActiveTournament();
-      if (!t) return;
-      await updateTournamentInDb(t.id, {
-        startTimestamp: t.startTimestamp + 15 * 60 * 1000,
-        checkinAutoProcessed: false,
-        auditLog: [buildLogEntry('Administrador aplazó el inicio +15 minutos.'), ...(t.auditLog || [])]
-      });
-    });
-
-    document.getElementById('btn-set-soon').addEventListener('click', async () => {
-      const t = getActiveTournament();
-      if (!t) return;
-      await updateTournamentInDb(t.id, {
-        startTimestamp: Date.now() + 9 * 60 * 1000,
-        checkinAutoProcessed: false
-      });
-    });
-
-    document.getElementById('btn-set-now').addEventListener('click', async () => {
-      const t = getActiveTournament();
-      if (!t) return;
-      await updateTournamentInDb(t.id, {
-        startTimestamp: Date.now(),
-        checkinAutoProcessed: false
-      });
-    });
-
-    document.getElementById('btn-start-tournament').addEventListener('click', async () => {
+    document.getElementById('btn-start-tournament')?.addEventListener('click', async () => {
       const t = getActiveTournament();
       if (!t || (t.participants || []).length < 2) return alert('Necesitas al menos 2 jugadores.');
       await updateTournamentInDb(t.id, {
         status: 'active',
         rounds: generateBracketRounds(t.participants, true),
-        auditLog: [buildLogEntry('Brackets randomizados y torneo iniciado.'), ...(t.auditLog || [])]
+        auditLog: [buildLogEntry('Torneo iniciado y llaves generadas aleatoriamente.'), ...(t.auditLog || [])]
       });
     });
 
-    document.getElementById('btn-export-ots').addEventListener('click', () => {
-      const t = getActiveTournament();
-      if (!t) return;
-      const text = (t.participants || []).map(p => {
-        const teamTxt = p.team.map(pk => `${pk.pokemon} @ ${pk.item || 'Sin objeto'} | ${pk.ability} | ${pk.moves.map(m => m.name).join(', ')}`).join('\n  ');
-        return `=== ${p.user} (IGN: ${p.ign}) ===\n  ${teamTxt}`;
-      }).join('\n\n');
-      navigator.clipboard.writeText(text);
-      alert('Equipos (Open Team Sheets) copiados al portapapeles.');
-    });
-
-    document.getElementById('btn-delete-tournament').addEventListener('click', async () => {
+    document.getElementById('btn-delete-tournament')?.addEventListener('click', async () => {
       const t = getActiveTournament();
       if (!t || !confirm(`¿Seguro que deseas eliminar permanentemente "${t.title}"?`)) return;
+      await deleteTicketsByTournament(t.id);
       await deleteTournamentInDb(t.id);
       activeTournamentId = null;
+    });
+
+    document.getElementById('btn-toggle-hidden-tickets')?.addEventListener('click', () => {
+      showingHiddenTickets = !showingHiddenTickets;
+      activeTicketId = null;
+      renderAdminTicketsSidebar();
+      renderAdminActiveTicket();
+    });
+
+    document.getElementById('admin-chat-reply-form')?.addEventListener('submit', async () => {
+      const input = document.getElementById('admin-chat-input');
+      if (!activeTicketId || !input || !input.value.trim()) return;
+      const text = input.value.trim();
+      input.value = '';
+      await sendTicketMessage(activeTicketId, 'admin', 'Administrador', text);
+    });
+
+    document.getElementById('btn-admin-close-ticket')?.addEventListener('click', async () => {
+      if (!activeTicketId) return;
+      await setTicketStatus(activeTicketId, 'closed');
+    });
+
+    document.getElementById('btn-admin-reopen-ticket')?.addEventListener('click', async () => {
+      if (!activeTicketId) return;
+      await setTicketStatus(activeTicketId, 'open');
+    });
+
+    document.getElementById('btn-admin-hide-ticket')?.addEventListener('click', async () => {
+      const tk = allTickets.find(x => x.id === activeTicketId);
+      if (!tk) return;
+      const nextHidden = !tk.hiddenByAdmin;
+      await setTicketHiddenByAdmin(tk.id, nextHidden);
+      activeTicketId = null;
     });
   }
 });
