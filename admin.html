@@ -87,12 +87,12 @@
       <form id="create-tournament-form" class="form-layout" autocomplete="off">
         <div class="input-group" style="margin-bottom: 1rem;">
           <label>Nombre del Torneo</label>
-          <input type="text" id="new-t-title" required placeholder="Ej. Sub Challenge #2 - Copa Mega">
+          <input type="text" id="new-t-title" required>
         </div>
 
         <div class="input-group" style="margin-bottom: 1rem;">
           <label>Descripción y Reglas</label>
-          <input type="text" id="new-t-desc" required placeholder="Ej. Dobles VGC, equipos abiertos (OTS), sin legendarios restringidos.">
+          <input type="text" id="new-t-desc" required>
         </div>
 
         <div class="form-row">
@@ -163,14 +163,14 @@
       <div class="modal-header">
         <h3>Acceso de Administración</h3>
       </div>
-      <form id="admin-login-form" class="form-layout">
+      <form id="admin-login-form" class="form-layout" autocomplete="off">
         <div class="input-group" style="margin-bottom: 1rem;">
           <label>Correo de Administrador</label>
-          <input type="email" id="admin-email" required placeholder="admin@pokechallenge.com">
+          <input type="email" id="admin-email" required>
         </div>
         <div class="input-group" style="margin-bottom: 1rem;">
           <label>Contraseña</label>
-          <input type="password" id="admin-password" required placeholder="••••••••">
+          <input type="password" id="admin-password" required>
         </div>
         <p id="admin-login-error" style="color: var(--danger); font-size: 0.82rem; margin-bottom: 0.75rem;"></p>
         <button type="submit" class="btn btn-primary" style="width: 100%;">Iniciar Sesión</button>

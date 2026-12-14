@@ -239,23 +239,28 @@ export function buildTeamFormInputs(catalogs) {
         <strong>Pokémon #${i + 1}</strong>
       </div>
 
-      <input type="text" name="poke-${i}" placeholder="Seleccionar Pokémon..." required autocomplete="off">
+      <label style="font-size:0.75rem; color:var(--text-muted);">Especie</label>
+      <input type="text" name="poke-${i}" required autocomplete="off">
       <input type="hidden" name="poke-id-${i}" id="poke-id-${i}">
 
-      <input type="text" name="item-${i}" placeholder="Seleccionar Objeto..." autocomplete="off">
+      <label style="font-size:0.75rem; color:var(--text-muted);">Objeto</label>
+      <input type="text" name="item-${i}" autocomplete="off">
       <input type="hidden" name="item-slug-${i}" id="item-slug-${i}">
 
+      <label style="font-size:0.75rem; color:var(--text-muted);">Naturaleza</label>
       <select name="nature-${i}">${natureOptions}</select>
 
+      <label style="font-size:0.75rem; color:var(--text-muted);">Habilidad</label>
       <select name="ability-${i}" id="ability-${i}" disabled required>
-        <option value="">Elige un Pokémon primero...</option>
+        <option value=""></option>
       </select>
 
+      <label style="font-size:0.75rem; color:var(--text-muted);">Movimientos (4)</label>
       <div class="moves-inputs-stack">
-        <input type="text" name="move1-${i}" placeholder="Movimiento 1" disabled required autocomplete="off">
-        <input type="text" name="move2-${i}" placeholder="Movimiento 2" disabled required autocomplete="off">
-        <input type="text" name="move3-${i}" placeholder="Movimiento 3" disabled required autocomplete="off">
-        <input type="text" name="move4-${i}" placeholder="Movimiento 4" disabled required autocomplete="off">
+        <input type="text" name="move1-${i}" disabled required autocomplete="off">
+        <input type="text" name="move2-${i}" disabled required autocomplete="off">
+        <input type="text" name="move3-${i}" disabled required autocomplete="off">
+        <input type="text" name="move4-${i}" disabled required autocomplete="off">
       </div>
     `;
 
@@ -276,7 +281,7 @@ export function buildTeamFormInputs(catalogs) {
         document.getElementById(`poke-id-${i}`).value = selectedPoke.id;
 
         const abilitySelect = document.getElementById(`ability-${i}`);
-        abilitySelect.innerHTML = '<option value="">Cargando datos...</option>';
+        abilitySelect.innerHTML = '<option value="">Cargando...</option>';
         abilitySelect.disabled = true;
         moveInputs.forEach(inp => {
           inp.disabled = true;
@@ -295,7 +300,6 @@ export function buildTeamFormInputs(catalogs) {
 
         moveInputs.forEach(inp => {
           inp.disabled = false;
-          inp.placeholder = 'Seleccionar movimiento...';
         });
       }
     );

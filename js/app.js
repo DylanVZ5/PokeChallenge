@@ -507,8 +507,8 @@ document.addEventListener('DOMContentLoaded', async () => {
           document.getElementById('admin-email').value,
           document.getElementById('admin-password').value
         );
-      } catch {
-        errEl.textContent = 'Credenciales incorrectas.';
+      } catch (err) {
+        errEl.textContent = `Error (${err.code}): Verifica tu correo, contraseña y dominios autorizados.`;
       }
     });
 
