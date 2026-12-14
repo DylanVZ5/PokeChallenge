@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PokeChallenge | Torneos Pokémon Champions</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body data-page="public">
+
+  <header class="navbar">
+    <div class="brand" id="btn-home" style="cursor: pointer;">
+      <span class="brand-dot"></span>
+      <h1>PokeChallenge</h1>
+    </div>
+    <div class="nav-actions">
+      <button id="btn-back-list" class="btn btn-outline hidden">← Torneos</button>
+      <button id="btn-open-register" class="btn btn-primary hidden">+ Inscribirse</button>
+    </div>
+  </header>
+
+  <!-- Banner Dinámico de Notificación y Check-in -->
+  <div id="checkin-banner" class="checkin-banner hidden">
+    <div class="checkin-text">
+      <strong id="checkin-alert-title">Aviso de Torneo</strong>
+      <span id="checkin-alert-msg">El torneo comenzará pronto.</span>
+    </div>
+    <div class="checkin-actions">
+      <span id="checkin-timer" class="timer-pill">10:00</span>
+      <select id="checkin-player-select" style="width: auto;"></select>
+      <button id="btn-do-checkin" class="btn btn-accent">Confirmar Check-in</button>
+      <button id="btn-mute-alarm" class="btn btn-outline btn-sm hidden">Silenciar Alarma</button>
+    </div>
+  </div>
+
+  <main class="container">
+    <!-- VISTA 1: Portada y Lista de Torneos -->
+    <section id="view-tournaments">
+      <div class="page-intro">
+        <span class="eyebrow">Circuito Competitivo • Pokémon Champions</span>
+        <h2>Torneos Activos</h2>
+        <p class="subtitle">Explora los torneos disponibles, revisa los equipos registrados en tiempo real o inscribe tu alineación.</p>
+      </div>
+      <div id="tournaments-grid" class="tournaments-grid"></div>
+    </section>
+
+    <!-- VISTA 2: Detalle del Torneo -->
+    <section id="view-bracket" class="hidden">
+      <div class="tournament-hero">
+        <div class="hero-main-info">
+          <div class="hero-badges">
+            <span id="detail-status-badge" class="badge">Inscripciones Abiertas</span>
+            <span id="detail-format-pill" class="meta-chip">Champions Reg M-D • Bo3</span>
+          </div>
+          <h2 id="tournament-title">Nombre del Torneo</h2>
+          <p id="tournament-desc" class="subtitle">Descripción del torneo...</p>
+        </div>
+        <div class="tournament-stats-grid">
+          <div class="stat-box">
+            <span class="stat-label">Inicio (Tu Hora Local)</span>
+            <strong id="detail-date" class="stat-value">---</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Participantes</span>
+            <strong id="participant-counter" class="stat-value">0</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lista de Entrenadores Inscritos -->
+      <div class="registered-section">
+        <div class="section-header-inline">
+          <h3>Participantes Registrados</h3>
+          <span class="subtitle">Pulsa el círculo junto a cada jugador para ver su equipo</span>
+        </div>
+        <div id="registered-players-grid" class="registered-grid"></div>
+      </div>
+
+      <!-- Llaves del Torneo -->
+      <div id="bracket-section" class="bracket-section hidden">
+        <div class="section-header-inline">
+          <h3>Cuadro de Eliminación</h3>
+          <span class="subtitle">Llaves oficiales generadas aleatoriamente</span>
+        </div>
+        <div id="bracket-container" class="bracket-wrapper"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal 1: Ver Equipo del Participante -->
+  <div id="team-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="player-modal-header">
+          <img id="modal-player-avatar" class="trainer-avatar-lg" src="" alt="Avatar">
+          <div>
+            <h3 id="modal-player-name">Jugador</h3>
+            <span id="modal-game-nick" class="subtitle">Nick: ---</span>
+          </div>
+        </div>
+        <button class="btn-close" data-close="team-modal">&times;</button>
+      </div>
+      <div id="modal-team-grid" class="team-grid"></div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Registro -->
+  <div id="register-modal" class="modal-overlay hidden">
+    <div class="modal-card modal-xl">
+      <div class="modal-header">
+        <h3>Inscripción al Torneo</h3>
+        <button class="btn-close" data-close="register-modal">&times;</button>
+      </div>
+      <form id="register-form" class="form-layout" autocomplete="off">
+        <div class="trainer-setup">
+          <div class="avatar-picker-box">
+            <img id="preview-avatar" class="trainer-avatar-lg" src="https://play.pokemonshowdown.com/sprites/trainers/red.png" alt="Avatar">
+            <div class="input-group">
+              <label>Apariencia de Entrenador</label>
+              <select id="reg-avatar"></select>
+            </div>
+          </div>
+
+          <div class="form-row" style="flex: 1; margin-bottom: 0;">
+            <div class="input-group">
+              <label>Usuario</label>
+              <input type="text" id="reg-user" name="no_history_user_field" required placeholder="Ej. RedMaster" autocomplete="new-password" autocorrect="off" spellcheck="false">
+            </div>
+            <div class="input-group">
+              <label>Nombre en Pokémon Champions</label>
+              <input type="text" id="reg-ign" name="no_history_ign_field" required placeholder="Ej. Red_Champ" autocomplete="new-password" autocorrect="off" spellcheck="false">
+            </div>
+          </div>
+        </div>
+
+        <h4 class="section-divider">Alineación (6 Pokémon)</h4>
+        <div id="team-builder-inputs" class="builder-grid"></div>
+
+        <div class="form-footer">
+          <button type="submit" class="btn btn-primary">Confirmar Inscripción</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 3: Inscripción Exitosa + Flujo de Permiso de Notificaciones -->
+  <div id="registration-success-modal" class="modal-overlay hidden">
+    <div class="modal-card" style="max-width: 520px;">
+      <div class="modal-header">
+        <h3 style="color: var(--success);">Inscripción Exitosa</h3>
+      </div>
+
+      <div id="reg-summary-box" class="reg-summary-box"></div>
+
+      <!-- Paso 1: Pregunta inicial de notificaciones -->
+      <div id="notif-step-1" class="notif-prompt-box">
+        <p><strong>Se te notificará automáticamente antes de iniciar el torneo.</strong></p>
+        <p class="subtitle">¿Deseas activar las notificaciones del navegador con alerta sonora para el Check-in?</p>
+        <div class="notif-btn-row">
+          <button id="btn-notif-yes" class="btn btn-primary">Sí, activar notificaciones</button>
+          <button id="btn-notif-no" class="btn btn-outline">No</button>
+        </div>
+      </div>
+
+      <!-- Paso 2: Advertencia si pulsa "No" -->
+      <div id="notif-step-2" class="notif-warning-box hidden">
+        <p style="color: var(--danger); font-weight: 700;">Precaución: No recibirás alertas</p>
+        <p class="subtitle">Si no aceptas las notificaciones, no te llegará el aviso de inicio ni la alarma sonora, por lo que tendrás que estar atento por tu cuenta para no ser eliminado al cerrar el Check-in.</p>
+        <div class="notif-btn-row">
+          <button id="btn-notif-reconsider" class="btn btn-primary">Activar de todas formas</button>
+          <button id="btn-notif-confirm-deny" class="btn btn-danger">Confirmar y continuar sin avisos</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pantalla de Celebración del Campeón -->
+  <div id="champion-overlay" class="champion-overlay hidden" title="Haz clic en cualquier lugar para cerrar">
+    <canvas id="confetti-canvas" class="confetti-canvas"></canvas>
+    <div class="champion-stage">
+      <span class="champion-eyebrow">CAMPEÓN DEL TORNEO</span>
+      <img id="champion-sprite" class="champion-sprite" src="" alt="Campeón">
+      <h2 id="champion-name" class="champion-name">Jugador</h2>
+      <p id="champion-ign" class="champion-ign">IGN: ---</p>
+      <span class="champion-dismiss-hint">Haz clic en cualquier parte para volver al cuadro</span>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

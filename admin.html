@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PokeChallenge | Panel de Administración</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body data-page="admin">
+
+  <header class="navbar">
+    <div class="brand">
+      <span class="brand-dot" style="background: #10B981; box-shadow: 0 0 10px #10B981;"></span>
+      <h1>PokeChallenge <span class="badge">ADMIN</span></h1>
+    </div>
+    <div class="nav-actions">
+      <button id="btn-open-create-tournament" class="btn btn-primary">+ Nuevo Torneo</button>
+      <select id="admin-tournament-select" style="width: auto;"></select>
+      <a href="index.html" class="btn btn-outline" style="text-decoration: none;">Vista Pública ↗</a>
+    </div>
+  </header>
+
+  <section id="admin-panel" class="admin-banner">
+    <div class="admin-info">
+      <strong id="admin-selected-title">Torneo</strong>
+      <span id="tournament-status-badge" class="badge">Inscripciones Abiertas</span>
+    </div>
+    <div class="admin-controls">
+      <button id="btn-start-tournament" class="btn btn-accent">Randomizar e Iniciar</button>
+      <button id="btn-export-ots" class="btn btn-outline">Exportar Equipos (OTS)</button>
+      <button id="btn-delete-tournament" class="btn btn-danger">Eliminar Torneo</button>
+      <button id="btn-reset-tournament" class="btn btn-outline btn-sm">Restaurar Demo</button>
+    </div>
+  </section>
+
+  <main class="container">
+    <div class="admin-tools-grid">
+      <!-- Reloj Automático y Aplazamiento -->
+      <div class="admin-card">
+        <h4>Reloj y Horario del Torneo</h4>
+        <p class="subtitle" id="admin-clock-info">Calculando horario...</p>
+        <div class="btn-group-wrap">
+          <button id="btn-delay-15m" class="btn btn-outline btn-sm">+15 min (Aplazar inicio)</button>
+          <button id="btn-set-soon" class="btn btn-outline btn-sm">Simular: Faltan 9 min</button>
+          <button id="btn-set-now" class="btn btn-outline btn-sm">Simular: Iniciar ahora</button>
+        </div>
+      </div>
+
+      <!-- Gestión de Participantes Activos (DQ Manual / Check-in Manual) -->
+      <div class="admin-card">
+        <h4>Control de Jugadores Activos</h4>
+        <div id="admin-active-players-list" class="eliminated-list">
+          <span class="subtitle">Sin participantes activos.</span>
+        </div>
+      </div>
+
+      <!-- Jugadores Eliminados y Reintegración -->
+      <div class="admin-card">
+        <h4>Jugadores Eliminados (Reintegración)</h4>
+        <div id="eliminated-list" class="eliminated-list">
+          <span class="subtitle">No hay jugadores eliminados.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="bracket-section">
+      <div class="section-header-inline">
+        <h3>Gestión de Llaves</h3>
+        <span class="subtitle">Selecciona el ganador de cada encuentro para avanzar la ronda</span>
+      </div>
+      <div id="bracket-container" class="bracket-wrapper"></div>
+    </div>
+
+    <div class="admin-card" style="margin-top: 2rem;">
+      <h4>Bitácora de Actividad del Torneo</h4>
+      <ul id="audit-log-list" class="audit-log-list"></ul>
+    </div>
+  </main>
+
+  <!-- Modal Crear Nuevo Torneo -->
+  <div id="create-tournament-modal" class="modal-overlay hidden">
+    <div class="modal-card" style="max-width: 560px;">
+      <div class="modal-header">
+        <h3>Crear Nuevo Torneo</h3>
+        <button class="btn-close" data-close="create-tournament-modal">&times;</button>
+      </div>
+      <form id="create-tournament-form" class="form-layout" autocomplete="off">
+        <div class="input-group" style="margin-bottom: 1rem;">
+          <label>Nombre del Torneo</label>
+          <input type="text" id="new-t-title" required placeholder="Ej. Sub Challenge #2 - Copa Mega">
+        </div>
+
+        <div class="input-group" style="margin-bottom: 1rem;">
+          <label>Descripción y Reglas</label>
+          <input type="text" id="new-t-desc" required placeholder="Ej. Dobles VGC, equipos abiertos (OTS), sin legendarios restringidos.">
+        </div>
+
+        <div class="form-row">
+          <div class="input-group">
+            <label>Formato</label>
+            <select id="new-t-format">
+              <option value="Champions Reg M-D • Bo3">Champions Reg M-D • Bo3</option>
+              <option value="Champions Reg M-D • Bo1">Champions Reg M-D • Bo1</option>
+              <option value="Individuales 6v6 • Bo1">Individuales 6v6 • Bo1</option>
+            </select>
+          </div>
+          <div class="input-group">
+            <label>Zona Horaria de Referencia</label>
+            <select id="new-t-timezone"></select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="input-group">
+            <label>Fecha de Inicio</label>
+            <input type="date" id="new-t-date" required>
+          </div>
+          <div class="input-group">
+            <label>Hora de Inicio</label>
+            <input type="time" id="new-t-time" required>
+          </div>
+        </div>
+
+        <div class="form-footer">
+          <button type="submit" class="btn btn-primary">Publicar Torneo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Ver Equipo -->
+  <div id="team-modal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="player-modal-header">
+          <img id="modal-player-avatar" class="trainer-avatar-lg" src="" alt="Avatar">
+          <div>
+            <h3 id="modal-player-name">Jugador</h3>
+            <span id="modal-game-nick" class="subtitle">Nick: ---</span>
+          </div>
+        </div>
+        <button class="btn-close" data-close="team-modal">&times;</button>
+      </div>
+      <div id="modal-team-grid" class="team-grid"></div>
+    </div>
+  </div>
+
+  <!-- Pantalla de Celebración del Campeón -->
+  <div id="champion-overlay" class="champion-overlay hidden" title="Haz clic en cualquier lugar para cerrar">
+    <canvas id="confetti-canvas" class="confetti-canvas"></canvas>
+    <div class="champion-stage">
+      <span class="champion-eyebrow">CAMPEÓN DEL TORNEO</span>
+      <img id="champion-sprite" class="champion-sprite" src="" alt="Campeón">
+      <h2 id="champion-name" class="champion-name">Jugador</h2>
+      <p id="champion-ign" class="champion-ign">IGN: ---</p>
+      <span class="champion-dismiss-hint">Haz clic en cualquier parte para volver al cuadro</span>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
