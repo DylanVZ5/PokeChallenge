@@ -2,6 +2,7 @@ const BASE_URL = 'https://pokeapi.co/api/v2';
 
 const pokemonCache = new Map();
 const moveCache = new Map();
+let catalogsPromise = null;
 
 export const NATURES_ES = [
   "Fuerte (Neutra)", "Osada (+Def / -Atq)", "Miedosa (+Vel / -Atq)",
@@ -33,6 +34,59 @@ export const DAMAGE_CLASS_INFO = {
   status: { label: 'Estado', symbol: '🛡️', color: '#94A3B8' }
 };
 
+const COMPETITIVE_ITEMS = [
+  { label: "Restos", slug: "leftovers" },
+  { label: "Pañuelo Elegido", slug: "choice-scarf" },
+  { label: "Gafas Elegidas", slug: "choice-specs" },
+  { label: "Cinta Elegida", slug: "choice-band" },
+  { label: "Banda Focus", slug: "focus-sash" },
+  { label: "Vidasfera", slug: "life-orb" },
+  { label: "Chaleco Asalto", slug: "assault-vest" },
+  { label: "Botas Gruesas", slug: "heavy-duty-boots" },
+  { label: "Baya Zidra", slug: "sitrus-berry" },
+  { label: "Baya Ziuela", slug: "lum-berry" },
+  { label: "Casco Dentado", slug: "rocky-helmet" },
+  { label: "Amuleto Puro", slug: "clear-amulet" },
+  { label: "Capa Furtiva", slug: "covert-cloak" },
+  { label: "Mineral Evolutivo", slug: "eviolite" },
+  { label: "Energía Potenciadora", slug: "booster-energy" },
+  { label: "Lodo Negro", slug: "black-sludge" },
+  { label: "Seguro Debilidad", slug: "weakness-policy" },
+  { label: "Semilla Hierba", slug: "grassy-seed" },
+  { label: "Semilla Eléctrica", slug: "electric-seed" },
+  { label: "Semilla Psíquica", slug: "psychic-seed" },
+  { label: "Semilla Bruma", slug: "misty-seed" },
+  { label: "Hierba Mental", slug: "mental-herb" },
+  { label: "Hierba Blanca", slug: "white-herb" },
+  { label: "Hierba Única", slug: "power-herb" },
+  { label: "Gafas Protectoras", slug: "safety-goggles" },
+  { label: "Dado Trucado", slug: "loaded-dice" },
+  { label: "Refleluz", slug: "light-clay" },
+  { label: "Roca Lluvia", slug: "damp-rock" },
+  { label: "Roca Calor", slug: "heat-rock" },
+  { label: "Roca Suave", slug: "smooth-rock" },
+  { label: "Roca Helada", slug: "icy-rock" },
+  { label: "Toxisfera", slug: "toxic-orb" },
+  { label: "Llamasfera", slug: "flame-orb" },
+  { label: "Globo Helio", slug: "air-balloon" },
+  { label: "Botón Escape", slug: "eject-button" },
+  { label: "Mochila Escape", slug: "eject-pack" },
+  { label: "Tarjeta Roja", slug: "red-card" },
+  { label: "Baya Aranja", slug: "oran-berry" },
+  { label: "Baya Higog", slug: "figy-berry" },
+  { label: "Baya Yapati", slug: "iapapa-berry" },
+  { label: "Baya Ango", slug: "wiki-berry" },
+  { label: "Baya Pabaya", slug: "mago-berry" },
+  { label: "Baya Guaya", slug: "aguav-berry" },
+  { label: "Baya Chiri", slug: "custap-berry" },
+  { label: "Baya Lichi", slug: "liechi-berry" },
+  { label: "Baya Aslac", slug: "salac-berry" },
+  { label: "Polvo Brillo", slug: "bright-powder" },
+  { label: "Periscopio", slug: "scope-lens" },
+  { label: "Garra Rápida", slug: "quick-claw" },
+  { label: "Cinta Focus", slug: "focus-band" }
+];
+
 export function getPokemonSprite(id) {
   return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
 }
@@ -42,110 +96,94 @@ export function getItemSprite(slug) {
   return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${slug}.png`;
 }
 
+export function getInstantItemsList() {
+  return COMPETITIVE_ITEMS.map(it => ({
+    ...it,
+    iconHtml: `<img class="ac-item-sprite" src="${getItemSprite(it.slug)}" alt="">`
+  }));
+}
+
 export async function loadInitialCatalogs() {
-  const [pokeRes, megaRes] = await Promise.all([
-    fetch(`${BASE_URL}/pokemon?limit=1025`),
-    fetch(`${BASE_URL}/item-category/mega-stones`)
-  ]);
+  if (catalogsPromise) return catalogsPromise;
 
-  const pokeData = await pokeRes.json();
-  const pokemonList = pokeData.results.map((p, idx) => {
-    const id = idx + 1;
-    const label = capitalize(p.name);
-    return {
-      id,
-      slug: p.name,
-      label,
-      iconHtml: `<img class="ac-sprite" src="${getPokemonSprite(id)}" loading="lazy" alt="">`
-    };
-  });
+  catalogsPromise = (async () => {
+    const baseItems = getInstantItemsList();
 
-  // Cargar TODAS las Megapiedras oficiales de PokéAPI en español
-  const megaData = await megaRes.json();
-  const megaStones = await Promise.all(
-    megaData.items.map(async (itemRef) => {
-      try {
-        const res = await fetch(itemRef.url);
-        const detail = await res.json();
-        const esName = detail.names.find(n => n.language.name === 'es')?.name || capitalize(itemRef.name);
-        return { label: esName, slug: itemRef.name };
-      } catch {
-        return { label: capitalize(itemRef.name), slug: itemRef.name };
-      }
-    })
-  );
+    try {
+      const [pokeRes, megaRes] = await Promise.all([
+        fetch(`${BASE_URL}/pokemon?limit=1025`),
+        fetch(`${BASE_URL}/item-category/mega-stones`)
+      ]);
 
-  // Objetos competitivos estándar
-  const competitiveItems = [
-    { label: "Restos", slug: "leftovers" },
-    { label: "Pañuelo Elegido", slug: "choice-scarf" },
-    { label: "Gafas Elegidas", slug: "choice-specs" },
-    { label: "Cinta Elegida", slug: "choice-band" },
-    { label: "Banda Focus", slug: "focus-sash" },
-    { label: "Vidasfera", slug: "life-orb" },
-    { label: "Chaleco Asalto", slug: "assault-vest" },
-    { label: "Baya Zidra", slug: "sitrus-berry" },
-    { label: "Casco Dentado", slug: "rocky-helmet" },
-    { label: "Amuleto Puro", slug: "clear-amulet" },
-    { label: "Capa Furtiva", slug: "covert-cloak" },
-    { label: "Mineral Evolutivo", slug: "eviolite" },
-    { label: "Energía Potenciadora", slug: "booster-energy" },
-    { label: "Lodo Negro", slug: "black-sludge" },
-    { label: "Seguro Debilidad", slug: "weakness-policy" },
-    { label: "Hierba Mental", slug: "mental-herb" },
-    { label: "Hierba Blanca", slug: "white-herb" },
-    { label: "Gafas Protectoras", slug: "safety-goggles" },
-    { label: "Baya Ziuela", slug: "lum-berry" },
-    { label: "Baya Aranja", slug: "oran-berry" },
-    { label: "Baya Higog", slug: "figy-berry" },
-    { label: "Baya Yapati", slug: "iapapa-berry" },
-    { label: "Baya Ango", slug: "wiki-berry" },
-    { label: "Baya Pabaya", slug: "mago-berry" },
-    { label: "Baya Guaya", slug: "aguav-berry" },
-    { label: "Refleluz", slug: "light-clay" },
-    { label: "Roca Lluvia", slug: "damp-rock" },
-    { label: "Roca Calor", slug: "heat-rock" },
-    { label: "Roca Suave", slug: "smooth-rock" },
-    { label: "Roca Helada", slug: "icy-rock" },
-    { label: "Polvo Brillo", slug: "bright-powder" },
-    { label: "Periscopio", slug: "scope-lens" },
-    { label: "Garra Rápida", slug: "quick-claw" },
-    { label: "Cinta Focus", slug: "focus-band" },
-    { label: "Minset / Dado Trucado", slug: "loaded-dice" }
-  ];
-
-  // Unir objetos competitivos + todas las megapiedras sin duplicados
-  const mergedMap = new Map();
-  [...competitiveItems, ...megaStones].forEach(it => {
-    if (!mergedMap.has(it.slug)) {
-      mergedMap.set(it.slug, {
-        ...it,
-        iconHtml: `<img class="ac-item-sprite" src="${getItemSprite(it.slug)}" alt="">`
+      const pokeData = await pokeRes.json();
+      const pokemonList = pokeData.results.map((p, idx) => {
+        const id = idx + 1;
+        const label = capitalize(p.name);
+        return {
+          id,
+          slug: p.name,
+          label,
+          iconHtml: `<img class="ac-sprite" src="${getPokemonSprite(id)}" loading="lazy" alt="">`
+        };
       });
-    }
-  });
 
-  return { pokemonList, itemsList: Array.from(mergedMap.values()) };
+      const megaData = await megaRes.json();
+      const megaStones = await Promise.all(
+        (megaData.items || []).map(async (itemRef) => {
+          try {
+            const res = await fetch(itemRef.url);
+            const detail = await res.json();
+            const esName = detail.names.find(n => n.language.name === 'es')?.name || capitalize(itemRef.name);
+            return { label: esName, slug: itemRef.name };
+          } catch {
+            return { label: capitalize(itemRef.name), slug: itemRef.name };
+          }
+        })
+      );
+
+      const mergedMap = new Map();
+      [...baseItems, ...megaStones].forEach(it => {
+        if (!mergedMap.has(it.slug)) {
+          mergedMap.set(it.slug, {
+            ...it,
+            iconHtml: `<img class="ac-item-sprite" src="${getItemSprite(it.slug)}" alt="">`
+          });
+        }
+      });
+
+      return { pokemonList, itemsList: Array.from(mergedMap.values()) };
+    } catch (err) {
+      console.error('Error cargando catálogos:', err);
+      return { pokemonList: [], itemsList: baseItems };
+    }
+  })();
+
+  return catalogsPromise;
 }
 
 export async function fetchPokemonDetailsEs(slug) {
-  if (pokemonCache.has(slug)) return pokemonCache.get(slug);
+  const key = String(slug).toLowerCase();
+  if (pokemonCache.has(key)) return pokemonCache.get(key);
 
-  const res = await fetch(`${BASE_URL}/pokemon/${slug.toLowerCase()}`);
+  const res = await fetch(`${BASE_URL}/pokemon/${key}`);
   if (!res.ok) throw new Error('Pokémon no encontrado');
   const data = await res.json();
 
   const abilities = await Promise.all(
     data.abilities.map(async (ab) => {
-      const abRes = await fetch(ab.ability.url);
-      const abData = await abRes.json();
-      const esName = abData.names.find(n => n.language.name === 'es')?.name || capitalize(ab.ability.name);
-      return { name: esName, isHidden: ab.is_hidden };
+      try {
+        const abRes = await fetch(ab.ability.url);
+        const abData = await abRes.json();
+        const esName = abData.names.find(n => n.language.name === 'es')?.name || capitalize(ab.ability.name);
+        return { name: esName, isHidden: ab.is_hidden };
+      } catch {
+        return { name: capitalize(ab.ability.name), isHidden: ab.is_hidden };
+      }
     })
   );
 
-  // Obtener información completa (nombre ES, tipo y clase) de los movimientos del Pokémon
-  const moves = await Promise.all(
+  // Carga en paralelo tolerante a fallos para obtener todos los ataques en español
+  const moveEntries = await Promise.allSettled(
     data.moves.map(async (m) => {
       const info = await fetchMoveInfoEs(m.move.name);
       const typeColor = TYPE_COLORS[info.type] || '#94A3B8';
@@ -163,8 +201,13 @@ export async function fetchPokemonDetailsEs(slug) {
     })
   );
 
+  const moves = moveEntries
+    .filter(r => r.status === 'fulfilled')
+    .map(r => r.value)
+    .sort((a, b) => a.label.localeCompare(b.label, 'es'));
+
   const result = { id: data.id, name: capitalize(data.name), abilities, moves };
-  pokemonCache.set(slug, result);
+  pokemonCache.set(key, result);
   return result;
 }
 
@@ -184,7 +227,7 @@ export async function fetchMoveInfoEs(moveSlug) {
     moveCache.set(moveSlug, info);
     return info;
   } catch {
-    return { name: capitalize(moveSlug), type: 'normal', damageClass: 'status' };
+    return { name: capitalize(moveSlug.replace(/-/g, ' ')), type: 'normal', damageClass: 'status' };
   }
 }
 
