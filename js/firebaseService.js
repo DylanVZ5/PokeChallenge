@@ -232,6 +232,24 @@ export async function deleteTicketsByTournament(tournamentId) {
   await batch.commit();
 }
 
+export async function deleteOrphanTickets(validTournamentIds) {
+  const snap = await getDocs(collection(db, "tickets"));
+  if (snap.empty) return;
+  const validSet = new Set(validTournamentIds || []);
+  const batch = writeBatch(db);
+  let count = 0;
+
+  snap.forEach((docSnap) => {
+    const data = docSnap.data();
+    if (!data.tournamentId || !validSet.has(data.tournamentId)) {
+      batch.delete(docSnap.ref);
+      count++;
+    }
+  });
+
+  if (count > 0) await batch.commit();
+}
+
 // --- Alias de compatibilidad para evitar errores si algún módulo usa nombres alternativos ---
 export const loginUserWithEmail = loginWithEmail;
 export const registerUserWithEmail = registerWithEmail;
