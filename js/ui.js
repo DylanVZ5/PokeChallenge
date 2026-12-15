@@ -371,10 +371,7 @@ export function openTeamModal(player) {
 
   if (avatarEl) avatarEl.src = getAvatarUrl(player.avatar);
   if (nameEl) nameEl.textContent = player.user;
-  if (ignEl) {
-    const rentalText = player.rentalCode ? ` • Código Rental: ${player.rentalCode}` : '';
-    ignEl.textContent = `Nombre en Pokémon Champions: ${player.ign}${rentalText}`;
-  }
+  if (ignEl) ignEl.textContent = `Nombre en Pokémon Champions: ${player.ign}`;
 
   if (grid) {
     grid.className = 'team-grid';
@@ -440,22 +437,12 @@ export async function buildTeamFormInputs(catalogs) {
   importBar.innerHTML = `
     <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem;">
       <div>
-        <strong style="color:var(--text-main); font-size:0.95rem;">Importar Equipo Rápido (Showdown / Pokepaste o Código Rental)</strong>
-        <span class="subtitle" style="display:block; font-size:0.8rem;">Pega tu equipo en formato Showdown (o un enlace de pokepast.es) para rellenar los 6 Pokémon automáticamente, o guarda tu código Rental de Champions.</span>
+        <strong style="color:var(--text-main); font-size:0.95rem;">Importar Equipo Rápido (Showdown / Pokepaste)</strong>
+        <span class="subtitle" style="display:block; font-size:0.8rem;">Pega tu equipo en formato Showdown o un enlace de pokepast.es para rellenar los 6 Pokémon automáticamente.</span>
       </div>
       <div style="display:flex; flex-wrap:wrap; gap:0.5rem;">
         <button type="button" id="toggle-paste-box-btn" class="btn btn-outline btn-sm">📋 Pegar Showdown / Pokepaste</button>
-        <button type="button" id="toggle-rental-box-btn" class="btn btn-outline btn-sm">🔑 Código Rental Champions</button>
       </div>
-    </div>
-
-    <div id="rental-code-panel" class="hidden" style="margin-top:0.85rem; padding-top:0.85rem; border-top:1px solid var(--border-subtle);">
-      <label style="font-size:0.8rem; color:var(--text-muted); display:block; margin-bottom:0.35rem;">Código de Equipo de Alquiler (Silph Scope / Pokémon Champions)</label>
-      <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
-        <input type="text" id="reg-rental-code" name="rental-code" maxlength="16" placeholder="Ej: 3TSWSCNCQM" style="max-width:220px; text-transform:uppercase; font-family:monospace; letter-spacing:1px;">
-        <a id="silph-scope-link" href="https://silph-scope.com/rentals" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Abrir en Silph Scope ↗</a>
-      </div>
-      <span class="subtitle" style="display:block; font-size:0.78rem; margin-top:0.4rem;">El código quedará guardado en tu ficha de inscripción y podrás abrirlo directamente en Silph Scope.</span>
     </div>
 
     <div id="showdown-paste-panel" class="hidden" style="margin-top:0.85rem; padding-top:0.85rem; border-top:1px solid var(--border-subtle);">
@@ -522,24 +509,8 @@ export async function buildTeamFormInputs(catalogs) {
   }
 
   const pastePanel = document.getElementById('showdown-paste-panel');
-  const rentalPanel = document.getElementById('rental-code-panel');
   document.getElementById('toggle-paste-box-btn')?.addEventListener('click', () => {
     pastePanel?.classList.toggle('hidden');
-  });
-  document.getElementById('toggle-rental-box-btn')?.addEventListener('click', () => {
-    rentalPanel?.classList.toggle('hidden');
-  });
-
-  const rentalInput = document.getElementById('reg-rental-code');
-  const silphLink = document.getElementById('silph-scope-link');
-  rentalInput?.addEventListener('input', () => {
-    const code = rentalInput.value.trim().toUpperCase();
-    rentalInput.value = code;
-    if (silphLink) {
-      silphLink.href = code
-        ? `https://silph-scope.com/rentals/${encodeURIComponent(code)}`
-        : 'https://silph-scope.com/rentals';
-    }
   });
 
   document.getElementById('apply-showdown-paste-btn')?.addEventListener('click', async () => {
