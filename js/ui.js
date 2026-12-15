@@ -1,5 +1,7 @@
 import { SHOWDOWN_AVATARS, getAvatarUrl, formatLocalTournamentDate } from './mockData.js';
-import { fetchPokemonDetailsEs} from './pokeApi.js';
+import * as pokeApi from './pokeApi.js';
+
+const { fetchPokemonDetailsEs } = pokeApi;
 
 const NATURES_ES = [
   "Fuerte (Neutra)", "Osada (+Def, -Atk)", "Modesta (+SpA, -Atk)", "Serena (+SpD, -Atk)", "Miedosa (+Spe, -Atk)",
@@ -8,6 +10,33 @@ const NATURES_ES = [
   "Pícara (+Atk, -SpD)", "Floja (+Def, -SpD)", "Alocada (+SpA, -SpD)", "Rara (Neutra)", "Ingenua (+Spe, -SpD)",
   "Audaz (+Atk, -Spe)", "Plácida (+Def, -Spe)", "Mansa (+SpA, -Spe)", "Grosera (+SpD, -Spe)", "Seria (Neutra)"
 ];
+
+let cachedCatalogs = { pokemon: [], items: [] };
+
+async function ensureCatalogs(externalCatalogs) {
+  if (externalCatalogs?.pokemon?.length && externalCatalogs?.items?.length) {
+    cachedCatalogs = externalCatalogs;
+    return cachedCatalogs;
+  }
+  if (cachedCatalogs.pokemon.length && cachedCatalogs.items.length) {
+    return cachedCatalogs;
+  }
+
+  // Busca dinámicamente cualquier función de carga en pokeApi.js
+  const loaderFn =
+    pokeApi.loadPokeCatalogsEs ||
+    pokeApi.loadPokemonCatalogs ||
+    pokeApi.fetchCatalogsEs ||
+    pokeApi.initPokeApi;
+
+  if (typeof loaderFn === 'function') {
+    const loaded = await loaderFn();
+    if (loaded?.pokemon) cachedCatalogs.pokemon = loaded.pokemon;
+    if (loaded?.items) cachedCatalogs.items = loaded.items;
+  }
+
+  return cachedCatalogs;
+}
 
 export function renderTournamentsList(tournaments, onSelectTournament) {
   const grid = document.getElementById('tournaments-grid');
@@ -57,16 +86,16 @@ export function renderRegisteredPlayers(participants, onSelectTeam) {
     const card = document.createElement('div');
     card.className = 'registered-card';
     card.innerHTML = `
-      <div class="reg-player-left">
-        <span class="seed-num">#${idx + 1}</span>
+      <div class="reg-card-left">
+        <span class="seed-tag">#${idx + 1}</span>
         <img class="trainer-avatar-sm" src="${getAvatarUrl(player.avatar)}" alt="${player.user}">
         <div>
-          <div class="player-name">${player.user}</div>
-          <div class="player-ign">IGN: ${player.ign}</div>
+          <div class="reg-player-name">${player.user}</div>
+          <div class="reg-player-ign">IGN: ${player.ign}</div>
         </div>
       </div>
-      <div class="reg-player-right">
-        <span class="checkin-dot ${player.checkedIn ? 'checked' : ''}">${player.checkedIn ? 'Listo' : 'Pendiente'}</span>
+      <div class="reg-card-right">
+        <span class="status-pill ${player.checkedIn ? 'ready' : ''}">${player.checkedIn ? 'Listo' : 'Pendiente'}</span>
         <button class="team-circle-btn" title="Ver equipo de ${player.user}">◉</button>
       </div>
     `;
@@ -223,7 +252,6 @@ export function renderBracket(rounds, isAdmin, status, onSelectTeam, onDeclareWi
     container.appendChild(col);
   });
 
-  // Columna final a la derecha con el Ganador
   const finalRoundMatches = normalizedRounds[normalizedRounds.length - 1] || [];
   const finalWinner = champion || finalRoundMatches[0]?.winner || null;
 
@@ -278,7 +306,7 @@ export function renderAdminPanels(t, onRestorePlayer, onDqPlayer, onForceCheckin
       activeContainer.innerHTML = '';
       participants.forEach(p => {
         const row = document.createElement('div');
-        row.className = 'admin-item';
+        row.className = 'admin-player-row';
         row.innerHTML = `
           <div style="display:flex; align-items:center; gap:0.6rem;">
             <img class="trainer-avatar-sm" src="${getAvatarUrl(p.avatar)}" alt="${p.user}">
@@ -307,7 +335,7 @@ export function renderAdminPanels(t, onRestorePlayer, onDqPlayer, onForceCheckin
       elimContainer.innerHTML = '';
       eliminated.forEach(p => {
         const row = document.createElement('div');
-        row.className = 'admin-item';
+        row.className = 'admin-player-row';
         row.innerHTML = `
           <div style="display:flex; align-items:center; gap:0.6rem;">
             <img class="trainer-avatar-sm" src="${getAvatarUrl(p.avatar)}" alt="${p.user}">
@@ -324,7 +352,6 @@ export function renderAdminPanels(t, onRestorePlayer, onDqPlayer, onForceCheckin
     }
   }
 
-  // Renderizado completo de Logs / Bitácora
   const logs = Array.isArray(t?.auditLog) ? t.auditLog : (Array.isArray(t?.logs) ? t.logs : []);
   if (logBadge) {
     logBadge.textContent = `${logs.length} ${logs.length === 1 ? 'Evento' : 'Eventos'}`;
@@ -360,6 +387,7 @@ export function openTeamModal(player) {
   if (ignEl) ignEl.textContent = `Nombre en Pokémon Champions: ${player.ign}`;
 
   if (grid) {
+    grid.className = 'team-grid';
     grid.innerHTML = '';
     (player.team || []).forEach(p => {
       const spriteUrl = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${p.spriteId || 25}.png`;
@@ -369,34 +397,31 @@ export function openTeamModal(player) {
 
       const movesHtml = (p.moves || []).map(m => {
         const moveName = typeof m === 'string' ? m : m.name;
-        const moveType = typeof m === 'string' ? 'normal' : (m.type || 'normal');
         const moveCat = typeof m === 'string' ? 'physical' : (m.damageClass || 'physical');
         return `
-          <li class="move-pill type-border-${moveType}">
-            <span class="move-name">${moveName}</span>
-            <span class="cat-badge cat-${moveCat}">${moveCat === 'special' ? 'ESP' : moveCat === 'status' ? 'EST' : 'FÍS'}</span>
+          <li class="move-pill">
+            <span>${moveName}</span>
+            <span class="move-class-tag">${moveCat === 'special' ? 'ESP' : moveCat === 'status' ? 'EST' : 'FÍS'}</span>
           </li>
         `;
       }).join('');
 
       const card = document.createElement('div');
-      card.className = 'pokemon-card';
+      card.className = 'poke-card';
       card.innerHTML = `
-        <div class="poke-header">
-          <div class="poke-title-group">
-            <img class="poke-sprite" src="${spriteUrl}" alt="${p.pokemon}">
-            <span class="poke-name">${p.pokemon}</span>
-          </div>
-          <span class="poke-item">
-            ${itemIconUrl ? `<img class="item-sprite" src="${itemIconUrl}" alt="" onerror="this.style.display='none'">` : ''}
-            ${p.item || 'Sin objeto'}
-          </span>
+        <div class="poke-card-header">
+          <img class="poke-sprite" src="${spriteUrl}" alt="${p.pokemon}">
+          <h4>${p.pokemon}</h4>
+        </div>
+        <div class="item-row">
+          ${itemIconUrl ? `<img class="item-sprite" src="${itemIconUrl}" alt="" onerror="this.style.display='none'">` : ''}
+          <span>${p.item || 'Sin objeto'}</span>
         </div>
         <div class="poke-meta">
-          <span><strong>Habilidad:</strong> ${p.ability}</span>
-          <span><strong>Naturaleza:</strong> ${p.nature}</span>
+          <div><strong>Habilidad:</strong> ${p.ability}</div>
+          <div><strong>Naturaleza:</strong> ${p.nature}</div>
         </div>
-        <ul class="moves-list">${movesHtml}</ul>
+        <ul class="poke-moves">${movesHtml}</ul>
       `;
       grid.appendChild(card);
     });
@@ -405,7 +430,9 @@ export function openTeamModal(player) {
   document.getElementById('team-modal')?.classList.remove('hidden');
 }
 
-export function buildTeamFormInputs(catalogs) {
+export async function buildTeamFormInputs(catalogs) {
+  const resolvedCatalogs = await ensureCatalogs(catalogs);
+
   const avatarSelect = document.getElementById('reg-avatar');
   const previewImg = document.getElementById('preview-avatar');
   if (avatarSelect) {
@@ -425,50 +452,50 @@ export function buildTeamFormInputs(catalogs) {
     const slot = document.createElement('div');
     slot.className = 'slot-box';
     slot.innerHTML = `
-      <div class="slot-header-live">
-        <img id="slot-sprite-${i}" class="slot-mini-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png" alt="">
-        <img id="slot-item-sprite-${i}" class="slot-mini-item hidden" src="" alt="">
+      <div class="slot-visual-header">
+        <img id="slot-sprite-${i}" class="poke-sprite-sm" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png" alt="">
+        <img id="slot-item-sprite-${i}" class="item-sprite-sm hidden" src="" alt="">
         <h5>Pokémon #${i + 1}</h5>
       </div>
 
-      <div class="input-group autocomplete-wrap">
-        <label>Especie</label>
+      <div class="ac-wrapper">
+        <label style="font-size:0.8rem; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Especie</label>
         <input type="text" name="poke-${i}" class="poke-input" data-slot="${i}" required autocomplete="new-password" autocorrect="off" spellcheck="false">
         <input type="hidden" name="poke-id-${i}" id="poke-id-${i}" value="25">
-        <div class="autocomplete-list hidden" id="poke-list-${i}"></div>
+        <div class="ac-dropdown hidden" id="poke-list-${i}"></div>
       </div>
 
-      <div class="input-group autocomplete-wrap">
-        <label>Objeto</label>
+      <div class="ac-wrapper">
+        <label style="font-size:0.8rem; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Objeto</label>
         <input type="text" name="item-${i}" class="item-input" data-slot="${i}" autocomplete="new-password" autocorrect="off" spellcheck="false">
         <input type="hidden" name="item-slug-${i}" id="item-slug-${i}" value="">
-        <div class="autocomplete-list hidden" id="item-list-${i}"></div>
+        <div class="ac-dropdown hidden" id="item-list-${i}"></div>
       </div>
 
-      <div class="input-group">
-        <label>Naturaleza</label>
+      <div>
+        <label style="font-size:0.8rem; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Naturaleza</label>
         <select name="nature-${i}">${natureOptions}</select>
       </div>
 
-      <div class="input-group">
-        <label>Habilidad</label>
+      <div>
+        <label style="font-size:0.8rem; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Habilidad</label>
         <select name="ability-${i}" id="ability-select-${i}" required>
           <option value="">Selecciona primero un Pokémon</option>
         </select>
       </div>
 
-      <div class="input-group">
-        <label>Movimientos (4)</label>
+      <div class="moves-inputs-stack">
+        <label style="font-size:0.8rem; color:var(--text-muted);">Movimientos (4)</label>
         ${[1, 2, 3, 4].map(m => `
-          <div class="autocomplete-wrap" style="margin-bottom: 0.45rem;">
+          <div class="ac-wrapper">
             <input type="text" name="move${m}-${i}" class="move-input" data-slot="${i}" data-move="${m}" required autocomplete="new-password" autocorrect="off" spellcheck="false">
-            <div class="autocomplete-list hidden" id="move-list-${i}-${m}"></div>
+            <div class="ac-dropdown hidden" id="move-list-${i}-${m}"></div>
           </div>
         `).join('')}
       </div>
     `;
     container.appendChild(slot);
-    setupSlotAutocomplete(i, catalogs);
+    setupSlotAutocomplete(i, resolvedCatalogs);
   }
 }
 
@@ -489,25 +516,27 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
 
     abilitySelect.innerHTML = '<option value="">Cargando habilidades...</option>';
     const details = await fetchPokemonDetailsEs(pokeEntry.id);
-    currentLegalMoves = details.moves;
+    currentLegalMoves = details?.moves || [];
 
-    abilitySelect.innerHTML = details.abilities
+    abilitySelect.innerHTML = (details?.abilities || [])
       .map(ab => `<option value="${ab.name}">${ab.name}${ab.isHidden ? ' (Oculta)' : ''}</option>`)
       .join('');
   }
 
-  pokeInput.addEventListener('input', () => {
+  pokeInput.addEventListener('input', async () => {
     const q = pokeInput.value.trim().toLowerCase();
     pokeList.innerHTML = '';
     if (q.length < 2) return pokeList.classList.add('hidden');
 
-    const matches = catalogs.pokemon.filter(p => p.name.toLowerCase().includes(q)).slice(0, 8);
+    const activeCatalogs = await ensureCatalogs(catalogs);
+    const pokemonList = activeCatalogs?.pokemon || [];
+    const matches = pokemonList.filter(p => p.name.toLowerCase().includes(q)).slice(0, 8);
     if (!matches.length) return pokeList.classList.add('hidden');
 
     matches.forEach(m => {
       const div = document.createElement('div');
-      div.className = 'autocomplete-item';
-      div.innerHTML = `<img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${m.id}.png" alt=""> <span>${m.name}</span>`;
+      div.className = 'ac-option';
+      div.innerHTML = `<img class="ac-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${m.id}.png" alt=""> <span>${m.name}</span>`;
       div.onclick = () => selectPokemon(m);
       pokeList.appendChild(div);
     });
@@ -519,18 +548,20 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
   const itemSlugHidden = document.getElementById(`item-slug-${slotIdx}`);
   const itemSprite = document.getElementById(`slot-item-sprite-${slotIdx}`);
 
-  itemInput.addEventListener('input', () => {
+  itemInput.addEventListener('input', async () => {
     const q = itemInput.value.trim().toLowerCase();
     itemList.innerHTML = '';
     if (q.length < 2) return itemList.classList.add('hidden');
 
-    const matches = catalogs.items.filter(it => it.name.toLowerCase().includes(q)).slice(0, 8);
+    const activeCatalogs = await ensureCatalogs(catalogs);
+    const itemsList = activeCatalogs?.items || [];
+    const matches = itemsList.filter(it => it.name.toLowerCase().includes(q)).slice(0, 8);
     if (!matches.length) return itemList.classList.add('hidden');
 
     matches.forEach(it => {
       const div = document.createElement('div');
-      div.className = 'autocomplete-item';
-      div.textContent = it.name;
+      div.className = 'ac-option';
+      div.innerHTML = `<img class="ac-item-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${it.slug}.png" alt="" onerror="this.style.display='none'"> <span>${it.name}</span>`;
       div.onclick = () => {
         itemInput.value = it.name;
         itemList.classList.add('hidden');
@@ -557,14 +588,13 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
 
       matches.forEach(mv => {
         const div = document.createElement('div');
-        div.className = 'autocomplete-item';
-        div.textContent = mv.name;
+        div.className = 'ac-option';
+        div.innerHTML = `<span>${mv.name}</span> <span class="move-class-tag" style="margin-left:auto;">${mv.damageClass === 'special' ? 'ESP' : mv.damageClass === 'status' ? 'EST' : 'FÍS'}</span>`;
         div.onclick = () => {
           moveInp.value = mv.name;
           moveInp.dataset.slug = mv.slug;
           moveInp.dataset.type = mv.type || 'normal';
           moveInp.dataset.damageClass = mv.damageClass || 'physical';
-          moveInp.className = `move-input type-border-${mv.type || 'normal'}`;
           moveList.classList.add('hidden');
         };
         moveList.appendChild(div);
@@ -574,7 +604,7 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
   });
 
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('.autocomplete-wrap')) {
+    if (!e.target.closest('.ac-wrapper')) {
       pokeList.classList.add('hidden');
       itemList.classList.add('hidden');
       [1, 2, 3, 4].forEach(m => document.getElementById(`move-list-${slotIdx}-${m}`)?.classList.add('hidden'));
