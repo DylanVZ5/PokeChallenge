@@ -1,5 +1,5 @@
 import { SHOWDOWN_AVATARS, getAvatarUrl, formatLocalTournamentDate } from './mockData.js';
-import { loadInitialCatalogs, getInstantItemsList, fetchPokemonDetailsEs, NATURES_ES } from './pokeApi.js';
+import { loadInitialCatalogs, getInstantItemsList, fetchPokemonDetailsEs, NATURES_ES, DAMAGE_CLASS_INFO } from './pokeApi.js';
 
 let cachedCatalogs = null;
 
@@ -98,6 +98,7 @@ export function renderBracket(rounds, isAdmin, status, onSelectTeam, onDeclareWi
     return;
   }
 
+  const hasStarted = status !== 'open';
   const normalizedRounds = rounds.map(r => Array.isArray(r) ? r : (r.items || r.matches || []));
   const totalRound1Slots = (normalizedRounds[0]?.length || 0) * 2;
 
@@ -128,7 +129,8 @@ export function renderBracket(rounds, isAdmin, status, onSelectTeam, onDeclareWi
       [match.p1, match.p2].forEach((player, slotOffset) => {
         const flatIdx = matchIdx * 2 + slotOffset;
         const slot = document.createElement('div');
-        const isWinner = match.winner && player && match.winner.id === player.id;
+        // Solo marcar ganador visualmente si el torneo ya inició
+        const isWinner = hasStarted && match.winner && player && match.winner.id === player.id;
         slot.className = `player-slot ${isWinner ? 'winner' : ''} ${!player ? 'empty-slot' : ''}`;
 
         if (!player) {
@@ -229,8 +231,9 @@ export function renderBracket(rounds, isAdmin, status, onSelectTeam, onDeclareWi
     container.appendChild(col);
   });
 
+  // Solo mostrar la columna final de GANADOR si el torneo ya inició/finalizó
   const finalRoundMatches = normalizedRounds[normalizedRounds.length - 1] || [];
-  const finalWinner = champion || finalRoundMatches[0]?.winner || null;
+  const finalWinner = hasStarted ? (champion || finalRoundMatches[0]?.winner || null) : null;
 
   if (finalWinner) {
     const champCol = document.createElement('div');
@@ -375,10 +378,11 @@ export function openTeamModal(player) {
       const movesHtml = (p.moves || []).map(m => {
         const moveName = typeof m === 'string' ? m : m.name;
         const moveCat = typeof m === 'string' ? 'physical' : (m.damageClass || 'physical');
+        const clsInfo = DAMAGE_CLASS_INFO[moveCat] || DAMAGE_CLASS_INFO.physical;
         return `
           <li class="move-pill">
             <span>${moveName}</span>
-            <span class="move-class-tag">${moveCat === 'special' ? 'ESP' : moveCat === 'status' ? 'EST' : 'FÍS'}</span>
+            <span class="move-class-tag" title="${clsInfo.label}" style="color:${clsInfo.color}; border-color:${clsInfo.color}45; background:${clsInfo.color}18;">${clsInfo.symbol}</span>
           </li>
         `;
       }).join('');
@@ -473,7 +477,6 @@ export async function buildTeamFormInputs(catalogs) {
     setupSlotAutocomplete(i, catalogs);
   }
 
-  // Precarga en segundo plano para que el primer clic sea instantáneo
   getCatalogs(catalogs).catch(() => {});
 }
 
@@ -548,7 +551,7 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
     const pokemonList = activeCatalogs?.pokemonList || [];
     const q = filterText.trim().toLowerCase();
     const matches = q
-      ? pokemonList.filter(p => p.label.toLowerCase().includes(q))
+      ? pokemonList.filter(p => p.label.toLowerCase().includes(q) || p.slug.includes(q))
       : pokemonList;
 
     pokeList.innerHTML = '';
@@ -590,9 +593,10 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
         pokeInput.setCustomValidity('');
         return;
       }
-      // Si escribió el nombre exacto sin hacer clic, lo autocompleta si existe; si no, lo rechaza
       const activeCatalogs = await getCatalogs(catalogs);
-      const exact = (activeCatalogs?.pokemonList || []).find(p => p.label.toLowerCase() === val.toLowerCase());
+      const exact = (activeCatalogs?.pokemonList || []).find(
+        p => p.label.toLowerCase() === val.toLowerCase() || p.slug.toLowerCase() === val.toLowerCase()
+      );
       if (exact) {
         await selectPokemon(exact);
       } else {
@@ -632,7 +636,6 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
       ? cachedCatalogs.itemsList
       : getInstantItemsList();
 
-    // Actualiza con megapiedras en cuanto terminen de cargar
     getCatalogs(catalogs).then(cat => {
       if (cat?.itemsList?.length) itemsList = cat.itemsList;
     }).catch(() => {});

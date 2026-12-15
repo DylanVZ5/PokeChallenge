@@ -34,6 +34,28 @@ export const DAMAGE_CLASS_INFO = {
   status: { label: 'Estado', symbol: '🛡️', color: '#94A3B8' }
 };
 
+// Sufijos cosméticos o no seleccionables en teambuilder que filtramos de las formas >10000
+const EXCLUDED_FORM_SUFFIXES = [
+  '-gmax', '-totem', '-starter', '-busted', '-gulping', '-gorging',
+  '-hangry', '-noice', '-crowned', '-eternamax', '-stellar',
+  '-build', '-mode', '-cap', '-cosplay', '-phd', '-libre', '-belle', '-pop-star', '-rock-star'
+];
+
+// Respaldo de ataques legales de crianza/evento que a veces PokéAPI omite en la especie base
+const EXTRA_LEGAL_MOVES = {
+  'rillaboom': ['fake-out', 'leech-seed', 'hammer-arm', 'nature-power', 'strength', 'worry-seed'],
+  'incineroar': ['fake-out', 'parting-shot', 'power-trip'],
+  'grimmsnarl': ['fake-out', 'parting-shot'],
+  'sableye': ['fake-out', 'recover', 'feint'],
+  'hitmontop': ['fake-out', 'wide-guard', 'feint'],
+  'scrafty': ['fake-out', 'quick-guard', 'acid-spray'],
+  'mienshao': ['fake-out', 'wide-guard', 'feint'],
+  'raichu': ['fake-out', 'encore', 'volt-tackle'],
+  'raichu-alola': ['fake-out', 'encore'],
+  'weavile': ['fake-out', 'icicle-crash', 'ice-shard'],
+  'floette-eternal': ['light-of-ruin', 'moonblast', 'dazzling-gleam', 'psychic', 'energy-ball', 'calm-mind', 'protect', 'wish', 'helping-hand']
+};
+
 const COMPETITIVE_ITEMS = [
   { label: "Restos", slug: "leftovers" },
   { label: "Pañuelo Elegido", slug: "choice-scarf" },
@@ -103,6 +125,74 @@ export function getInstantItemsList() {
   }));
 }
 
+function formatPokemonFormLabel(slug) {
+  const customNames = {
+    'indeedee-male': 'Indeedee (Macho)',
+    'indeedee-female': 'Indeedee (Hembra)',
+    'basculegion-male': 'Basculegion (Macho)',
+    'basculegion-female': 'Basculegion (Hembra)',
+    'meowstic-male': 'Meowstic (Macho)',
+    'meowstic-female': 'Meowstic (Hembra)',
+    'oinkologne-male': 'Oinkologne (Macho)',
+    'oinkologne-female': 'Oinkologne (Hembra)',
+    'floette-eternal': 'Floette (Flor Eterna)',
+    'ursaluna-bloodmoon': 'Ursaluna (Luna Carmesí)',
+    'urshifu-single-strike': 'Urshifu (Brusco)',
+    'urshifu-rapid-strike': 'Urshifu (Fluido)',
+    'calyrex-ice': 'Calyrex (Jinete Glacial)',
+    'calyrex-shadow': 'Calyrex (Jinete Espectral)',
+    'enamorus-incarnate': 'Enamorus (Avatar)',
+    'enamorus-therian': 'Enamorus (Tótem)',
+    'landorus-incarnate': 'Landorus (Avatar)',
+    'landorus-therian': 'Landorus (Tótem)',
+    'thundurus-incarnate': 'Thundurus (Avatar)',
+    'thundurus-therian': 'Thundurus (Tótem)',
+    'tornadus-incarnate': 'Tornadus (Avatar)',
+    'tornadus-therian': 'Tornadus (Tótem)',
+    'giratina-altered': 'Giratina (Modificada)',
+    'giratina-origin': 'Giratina (Origen)',
+    'shaymin-land': 'Shaymin (Tierra)',
+    'shaymin-sky': 'Shaymin (Cielo)',
+    'rotom-wash': 'Rotom (Lavadora)',
+    'rotom-heat': 'Rotom (Horno)',
+    'rotom-mow': 'Rotom (Césped)',
+    'rotom-frost': 'Rotom (Frío)',
+    'rotom-fan': 'Rotom (Ventilador)',
+    'lycanroc-midday': 'Lycanroc (Diurno)',
+    'lycanroc-midnight': 'Lycanroc (Nocturno)',
+    'lycanroc-dusk': 'Lycanroc (Crepuscular)',
+    'toxtricity-amped': 'Toxtricity (Agudo)',
+    'toxtricity-low-key': 'Toxtricity (Grave)',
+    'zacian-crowned': 'Zacian (Espada Suprema)',
+    'zamazenta-crowned': 'Zamazenta (Escudo Supremo)',
+    'ogerpon-wellspring-mask': 'Ogerpon (Máscara Fuente)',
+    'ogerpon-hearthflame-mask': 'Ogerpon (Máscara Horno)',
+    'ogerpon-cornerstone-mask': 'Ogerpon (Máscara Cimiento)',
+    'terapagos-terastal': 'Terapagos (Teracristal)',
+    'maushold-family-of-four': 'Maushold (Familia de 4)',
+    'maushold-family-of-three': 'Maushold (Familia de 3)',
+    'dudunsparce-two-segment': 'Dudunsparce (Binodular)',
+    'dudunsparce-three-segment': 'Dudunsparce (Trinodular)',
+    'tatsugiri-curly': 'Tatsugiri (Curvado)',
+    'tatsugiri-droopy': 'Tatsugiri (Lánguido)',
+    'tatsugiri-stretchy': 'Tatsugiri (Recto)',
+    'squawkabilly-green-plumage': 'Squawkabilly (Verde)',
+    'squawkabilly-blue-plumage': 'Squawkabilly (Azul)',
+    'squawkabilly-yellow-plumage': 'Squawkabilly (Amarillo)',
+    'squawkabilly-white-plumage': 'Squawkabilly (Blanco)',
+    'palafin-zero': 'Palafin (Ingenua)',
+    'palafin-hero': 'Palafin (Heroica)',
+    'gimmighoul-roaming': 'Gimmighoul (Andante)'
+  };
+
+  if (customNames[slug]) return customNames[slug];
+
+  return slug
+    .split('-')
+    .map(part => capitalize(part))
+    .join(' ');
+}
+
 export async function loadInitialCatalogs() {
   if (catalogsPromise) return catalogsPromise;
 
@@ -111,20 +201,32 @@ export async function loadInitialCatalogs() {
 
     try {
       const [pokeRes, megaRes] = await Promise.all([
-        fetch(`${BASE_URL}/pokemon?limit=1025`),
+        fetch(`${BASE_URL}/pokemon?limit=2000`),
         fetch(`${BASE_URL}/item-category/mega-stones`)
       ]);
 
       const pokeData = await pokeRes.json();
-      const pokemonList = pokeData.results.map((p, idx) => {
-        const id = idx + 1;
-        const label = capitalize(p.name);
-        return {
+      const pokemonList = [];
+
+      (pokeData.results || []).forEach((p) => {
+        // Extrae el ID numérico real desde la URL de PokéAPI (ej: .../pokemon/10186/)
+        const match = p.url.match(/\/pokemon\/(\d+)\//);
+        const id = match ? Number(match[1]) : 0;
+        const slug = p.name;
+
+        if (!id) return;
+        // Excluir megas (se activan en combate con megapiedra) y formas puramente cosméticas/gmax
+        if (slug.includes('-mega') || EXCLUDED_FORM_SUFFIXES.some(sfx => slug.endsWith(sfx))) {
+          return;
+        }
+
+        const label = formatPokemonFormLabel(slug);
+        pokemonList.push({
           id,
-          slug: p.name,
+          slug,
           label,
-          iconHtml: `<img class="ac-sprite" src="${getPokemonSprite(id)}" loading="lazy" alt="">`
-        };
+          iconHtml: `<img class="ac-sprite" src="${getPokemonSprite(id)}" loading="lazy" alt="" onerror="this.src='https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png'">`
+        });
       });
 
       const megaData = await megaRes.json();
@@ -161,8 +263,8 @@ export async function loadInitialCatalogs() {
   return catalogsPromise;
 }
 
-export async function fetchPokemonDetailsEs(slug) {
-  const key = String(slug).toLowerCase();
+export async function fetchPokemonDetailsEs(slugOrId) {
+  const key = String(slugOrId).toLowerCase();
   if (pokemonCache.has(key)) return pokemonCache.get(key);
 
   const res = await fetch(`${BASE_URL}/pokemon/${key}`);
@@ -182,16 +284,20 @@ export async function fetchPokemonDetailsEs(slug) {
     })
   );
 
-  // Carga en paralelo tolerante a fallos para obtener todos los ataques en español
+  // Combinar movimientos de PokéAPI + movimientos huevo/especiales de respaldo
+  const moveSlugsSet = new Set(data.moves.map(m => m.move.name));
+  const extraSlugs = EXTRA_LEGAL_MOVES[data.name] || [];
+  extraSlugs.forEach(s => moveSlugsSet.add(s));
+
   const moveEntries = await Promise.allSettled(
-    data.moves.map(async (m) => {
-      const info = await fetchMoveInfoEs(m.move.name);
+    Array.from(moveSlugsSet).map(async (moveSlug) => {
+      const info = await fetchMoveInfoEs(moveSlug);
       const typeColor = TYPE_COLORS[info.type] || '#94A3B8';
       const typeEs = TYPE_NAMES_ES[info.type] || info.type;
       const cls = DAMAGE_CLASS_INFO[info.damageClass] || DAMAGE_CLASS_INFO.status;
 
       return {
-        slug: m.move.name,
+        slug: moveSlug,
         label: info.name,
         type: info.type,
         damageClass: info.damageClass,
@@ -206,7 +312,7 @@ export async function fetchPokemonDetailsEs(slug) {
     .map(r => r.value)
     .sort((a, b) => a.label.localeCompare(b.label, 'es'));
 
-  const result = { id: data.id, name: capitalize(data.name), abilities, moves };
+  const result = { id: data.id, name: formatPokemonFormLabel(data.name), abilities, moves };
   pokemonCache.set(key, result);
   return result;
 }
