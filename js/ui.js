@@ -1,5 +1,5 @@
 import { SHOWDOWN_AVATARS, getAvatarUrl, formatLocalTournamentDate } from './mockData.js';
-import { loadInitialCatalogs, fetchPokemonDetailsEs, NATURES_ES } from './pokeApi.js';
+import { loadInitialCatalogs, getInstantItemsList, fetchPokemonDetailsEs, NATURES_ES } from './pokeApi.js';
 
 let cachedCatalogs = null;
 
@@ -408,8 +408,6 @@ export function openTeamModal(player) {
 }
 
 export async function buildTeamFormInputs(catalogs) {
-  const resolvedCatalogs = await getCatalogs(catalogs);
-
   const avatarSelect = document.getElementById('reg-avatar');
   const previewImg = document.getElementById('preview-avatar');
   if (avatarSelect) {
@@ -437,14 +435,14 @@ export async function buildTeamFormInputs(catalogs) {
 
       <div class="ac-wrapper">
         <label style="font-size:0.8rem; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Especie</label>
-        <input type="text" name="poke-${i}" class="poke-input" data-slot="${i}" required autocomplete="new-password" autocorrect="off" spellcheck="false">
-        <input type="hidden" name="poke-id-${i}" id="poke-id-${i}" value="25">
+        <input type="text" name="poke-${i}" class="poke-input" data-slot="${i}" placeholder="Elige un Pokémon..." required autocomplete="off" autocorrect="off" spellcheck="false">
+        <input type="hidden" name="poke-id-${i}" id="poke-id-${i}" value="">
         <div class="ac-dropdown hidden" id="poke-list-${i}"></div>
       </div>
 
       <div class="ac-wrapper">
         <label style="font-size:0.8rem; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Objeto</label>
-        <input type="text" name="item-${i}" class="item-input" data-slot="${i}" autocomplete="new-password" autocorrect="off" spellcheck="false">
+        <input type="text" name="item-${i}" class="item-input" data-slot="${i}" placeholder="Sin objeto (opcional)" autocomplete="off" autocorrect="off" spellcheck="false">
         <input type="hidden" name="item-slug-${i}" id="item-slug-${i}" value="">
         <div class="ac-dropdown hidden" id="item-list-${i}"></div>
       </div>
@@ -456,7 +454,7 @@ export async function buildTeamFormInputs(catalogs) {
 
       <div>
         <label style="font-size:0.8rem; color:var(--text-muted); display:block; margin-bottom:0.25rem;">Habilidad</label>
-        <select name="ability-${i}" id="ability-select-${i}" required>
+        <select name="ability-${i}" id="ability-select-${i}" required disabled>
           <option value="">Selecciona primero un Pokémon</option>
         </select>
       </div>
@@ -465,15 +463,18 @@ export async function buildTeamFormInputs(catalogs) {
         <label style="font-size:0.8rem; color:var(--text-muted);">Movimientos (4)</label>
         ${[1, 2, 3, 4].map(m => `
           <div class="ac-wrapper">
-            <input type="text" name="move${m}-${i}" class="move-input" data-slot="${i}" data-move="${m}" required autocomplete="new-password" autocorrect="off" spellcheck="false">
+            <input type="text" name="move${m}-${i}" class="move-input" data-slot="${i}" data-move="${m}" placeholder="Ataque #${m}" required disabled autocomplete="off" autocorrect="off" spellcheck="false">
             <div class="ac-dropdown hidden" id="move-list-${i}-${m}"></div>
           </div>
         `).join('')}
       </div>
     `;
     container.appendChild(slot);
-    setupSlotAutocomplete(i, resolvedCatalogs);
+    setupSlotAutocomplete(i, catalogs);
   }
+
+  // Precarga en segundo plano para que el primer clic sea instantáneo
+  getCatalogs(catalogs).catch(() => {});
 }
 
 function closeAllDropdowns() {
@@ -486,25 +487,63 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
   const pokeIdHidden = document.getElementById(`poke-id-${slotIdx}`);
   const slotSprite = document.getElementById(`slot-sprite-${slotIdx}`);
   const abilitySelect = document.getElementById(`ability-select-${slotIdx}`);
+  const moveInputs = [1, 2, 3, 4].map(m => document.querySelector(`input[name="move${m}-${slotIdx}"]`));
 
+  let selectedPokemon = null;
+  let selectedItem = null;
   let currentLegalMoves = [];
 
+  function resetPokemonSelection() {
+    selectedPokemon = null;
+    pokeIdHidden.value = '';
+    slotSprite.src = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png';
+    currentLegalMoves = [];
+    abilitySelect.disabled = true;
+    abilitySelect.innerHTML = '<option value="">Selecciona primero un Pokémon</option>';
+    moveInputs.forEach(inp => {
+      inp.value = '';
+      inp.disabled = true;
+      inp.setCustomValidity('');
+      delete inp.dataset.slug;
+    });
+  }
+
   async function selectPokemon(pokeEntry) {
+    selectedPokemon = pokeEntry;
     pokeInput.value = pokeEntry.label;
+    pokeInput.setCustomValidity('');
     pokeIdHidden.value = pokeEntry.id;
     slotSprite.src = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${pokeEntry.id}.png`;
     pokeList.classList.add('hidden');
 
-    abilitySelect.innerHTML = '<option value="">Cargando habilidades y movimientos...</option>';
+    abilitySelect.disabled = true;
+    abilitySelect.innerHTML = '<option value="">Cargando habilidades y ataques...</option>';
+    moveInputs.forEach(inp => {
+      inp.value = '';
+      inp.disabled = true;
+      inp.placeholder = 'Cargando ataques...';
+      delete inp.dataset.slug;
+    });
+
     const details = await fetchPokemonDetailsEs(pokeEntry.slug || pokeEntry.id);
     currentLegalMoves = details?.moves || [];
 
+    abilitySelect.disabled = false;
     abilitySelect.innerHTML = (details?.abilities || [])
       .map(ab => `<option value="${ab.name}">${ab.name}${ab.isHidden ? ' (Oculta)' : ''}</option>`)
       .join('');
+
+    moveInputs.forEach((inp, idx) => {
+      inp.disabled = false;
+      inp.placeholder = `Elige ataque #${idx + 1}`;
+    });
   }
 
   async function renderPokeDropdown(filterText = '') {
+    closeAllDropdowns();
+    pokeList.innerHTML = '<div class="ac-empty">Cargando Pokémon...</div>';
+    pokeList.classList.remove('hidden');
+
     const activeCatalogs = await getCatalogs(catalogs);
     const pokemonList = activeCatalogs?.pokemonList || [];
     const q = filterText.trim().toLowerCase();
@@ -514,31 +553,90 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
 
     pokeList.innerHTML = '';
     if (!matches.length) {
-      pokeList.innerHTML = '<div class="ac-empty">Sin resultados</div>';
-    } else {
-      matches.slice(0, 150).forEach(m => {
-        const div = document.createElement('div');
-        div.className = 'ac-option';
-        div.innerHTML = `${m.iconHtml || `<img class="ac-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${m.id}.png" alt="">`} <span>${m.label}</span>`;
-        div.onclick = () => selectPokemon(m);
-        pokeList.appendChild(div);
-      });
+      pokeList.innerHTML = '<div class="ac-empty">Pokémon no encontrado</div>';
+      return;
     }
-    closeAllDropdowns();
-    pokeList.classList.remove('hidden');
+
+    matches.forEach(m => {
+      const div = document.createElement('div');
+      div.className = 'ac-option';
+      div.innerHTML = `${m.iconHtml || `<img class="ac-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${m.id}.png" alt="">`} <span>${m.label}</span>`;
+      div.onmousedown = (e) => {
+        e.preventDefault();
+        selectPokemon(m);
+      };
+      pokeList.appendChild(div);
+    });
   }
 
-  pokeInput.addEventListener('focus', () => renderPokeDropdown(pokeInput.value));
-  pokeInput.addEventListener('input', () => renderPokeDropdown(pokeInput.value));
+  pokeInput.addEventListener('focus', () => renderPokeDropdown(''));
+  pokeInput.addEventListener('input', () => {
+    if (selectedPokemon && pokeInput.value.trim().toLowerCase() !== selectedPokemon.label.toLowerCase()) {
+      resetPokemonSelection();
+    }
+    renderPokeDropdown(pokeInput.value);
+  });
+  pokeInput.addEventListener('blur', async () => {
+    setTimeout(async () => {
+      pokeList.classList.add('hidden');
+      const val = pokeInput.value.trim();
+      if (!val) {
+        resetPokemonSelection();
+        pokeInput.setCustomValidity('Debes seleccionar un Pokémon válido de la lista.');
+        return;
+      }
+      if (selectedPokemon && val.toLowerCase() === selectedPokemon.label.toLowerCase()) {
+        pokeInput.value = selectedPokemon.label;
+        pokeInput.setCustomValidity('');
+        return;
+      }
+      // Si escribió el nombre exacto sin hacer clic, lo autocompleta si existe; si no, lo rechaza
+      const activeCatalogs = await getCatalogs(catalogs);
+      const exact = (activeCatalogs?.pokemonList || []).find(p => p.label.toLowerCase() === val.toLowerCase());
+      if (exact) {
+        await selectPokemon(exact);
+      } else {
+        pokeInput.value = '';
+        resetPokemonSelection();
+        pokeInput.setCustomValidity('Pokémon no válido. Selecciona uno de la lista.');
+      }
+    }, 150);
+  });
 
+  // --- OBJETO ---
   const itemInput = document.querySelector(`input[name="item-${slotIdx}"]`);
   const itemList = document.getElementById(`item-list-${slotIdx}`);
   const itemSlugHidden = document.getElementById(`item-slug-${slotIdx}`);
   const itemSprite = document.getElementById(`slot-item-sprite-${slotIdx}`);
 
+  function resetItemSelection() {
+    selectedItem = null;
+    itemSlugHidden.value = '';
+    itemSprite.src = '';
+    itemSprite.classList.add('hidden');
+  }
+
+  function applyItemSelection(it) {
+    selectedItem = it;
+    itemInput.value = it.label;
+    itemInput.setCustomValidity('');
+    itemSlugHidden.value = it.slug;
+    itemSprite.src = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${it.slug}.png`;
+    itemSprite.classList.remove('hidden');
+    itemList.classList.add('hidden');
+  }
+
   async function renderItemDropdown(filterText = '') {
-    const activeCatalogs = await getCatalogs(catalogs);
-    const itemsList = activeCatalogs?.itemsList || [];
+    closeAllDropdowns();
+    let itemsList = cachedCatalogs?.itemsList?.length
+      ? cachedCatalogs.itemsList
+      : getInstantItemsList();
+
+    // Actualiza con megapiedras en cuanto terminen de cargar
+    getCatalogs(catalogs).then(cat => {
+      if (cat?.itemsList?.length) itemsList = cat.itemsList;
+    }).catch(() => {});
+
     const q = filterText.trim().toLowerCase();
     const matches = q
       ? itemsList.filter(it => it.label.toLowerCase().includes(q))
@@ -546,38 +644,75 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
 
     itemList.innerHTML = '';
     if (!matches.length) {
-      itemList.innerHTML = '<div class="ac-empty">Sin resultados</div>';
+      itemList.innerHTML = '<div class="ac-empty">Objeto no encontrado</div>';
     } else {
       matches.forEach(it => {
         const div = document.createElement('div');
         div.className = 'ac-option';
         div.innerHTML = `${it.iconHtml || `<img class="ac-item-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${it.slug}.png" alt="">`} <span>${it.label}</span>`;
-        div.onclick = () => {
-          itemInput.value = it.label;
-          itemList.classList.add('hidden');
-          itemSlugHidden.value = it.slug;
-          itemSprite.src = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${it.slug}.png`;
-          itemSprite.classList.remove('hidden');
+        div.onmousedown = (e) => {
+          e.preventDefault();
+          applyItemSelection(it);
         };
         itemList.appendChild(div);
       });
     }
-    closeAllDropdowns();
     itemList.classList.remove('hidden');
   }
 
-  itemInput.addEventListener('focus', () => renderItemDropdown(itemInput.value));
-  itemInput.addEventListener('input', () => renderItemDropdown(itemInput.value));
+  itemInput.addEventListener('focus', () => renderItemDropdown(''));
+  itemInput.addEventListener('input', () => {
+    if (selectedItem && itemInput.value.trim().toLowerCase() !== selectedItem.label.toLowerCase()) {
+      resetItemSelection();
+    }
+    renderItemDropdown(itemInput.value);
+  });
+  itemInput.addEventListener('blur', () => {
+    setTimeout(() => {
+      itemList.classList.add('hidden');
+      const val = itemInput.value.trim();
+      if (!val) {
+        resetItemSelection();
+        itemInput.setCustomValidity('');
+        return;
+      }
+      if (selectedItem && val.toLowerCase() === selectedItem.label.toLowerCase()) {
+        itemInput.value = selectedItem.label;
+        itemInput.setCustomValidity('');
+        return;
+      }
+      const allItems = cachedCatalogs?.itemsList?.length ? cachedCatalogs.itemsList : getInstantItemsList();
+      const exact = allItems.find(it => it.label.toLowerCase() === val.toLowerCase());
+      if (exact) {
+        applyItemSelection(exact);
+      } else {
+        itemInput.value = '';
+        resetItemSelection();
+      }
+    }, 150);
+  });
 
+  // --- MOVIMIENTOS (4) ---
   [1, 2, 3, 4].forEach(mNum => {
     const moveInp = document.querySelector(`input[name="move${mNum}-${slotIdx}"]`);
     const moveList = document.getElementById(`move-list-${slotIdx}-${mNum}`);
+    let selectedMove = null;
+
+    function applyMoveSelection(mv) {
+      selectedMove = mv;
+      moveInp.value = mv.label;
+      moveInp.setCustomValidity('');
+      moveInp.dataset.slug = mv.slug;
+      moveInp.dataset.type = mv.type || 'normal';
+      moveInp.dataset.damageClass = mv.damageClass || 'physical';
+      moveList.classList.add('hidden');
+    }
 
     function renderMoveDropdown(filterText = '') {
+      closeAllDropdowns();
       moveList.innerHTML = '';
       if (!currentLegalMoves.length) {
         moveList.innerHTML = '<div class="ac-empty">Selecciona primero un Pokémon</div>';
-        closeAllDropdowns();
         moveList.classList.remove('hidden');
         return;
       }
@@ -588,28 +723,56 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
         : currentLegalMoves;
 
       if (!matches.length) {
-        moveList.innerHTML = '<div class="ac-empty">Sin resultados</div>';
+        moveList.innerHTML = '<div class="ac-empty">Ataque no válido para este Pokémon</div>';
       } else {
         matches.forEach(mv => {
           const div = document.createElement('div');
           div.className = 'ac-option';
           div.innerHTML = `${mv.iconHtml || ''} <span>${mv.label}</span> ${mv.badgeHtml || ''}`;
-          div.onclick = () => {
-            moveInp.value = mv.label;
-            moveInp.dataset.slug = mv.slug;
-            moveInp.dataset.type = mv.type || 'normal';
-            moveInp.dataset.damageClass = mv.damageClass || 'physical';
-            moveList.classList.add('hidden');
+          div.onmousedown = (e) => {
+            e.preventDefault();
+            applyMoveSelection(mv);
           };
           moveList.appendChild(div);
         });
       }
-      closeAllDropdowns();
       moveList.classList.remove('hidden');
     }
 
-    moveInp.addEventListener('focus', () => renderMoveDropdown(moveInp.value));
-    moveInp.addEventListener('input', () => renderMoveDropdown(moveInp.value));
+    moveInp.addEventListener('focus', () => renderMoveDropdown(''));
+    moveInp.addEventListener('input', () => {
+      if (selectedMove && moveInp.value.trim().toLowerCase() !== selectedMove.label.toLowerCase()) {
+        selectedMove = null;
+        delete moveInp.dataset.slug;
+      }
+      renderMoveDropdown(moveInp.value);
+    });
+    moveInp.addEventListener('blur', () => {
+      setTimeout(() => {
+        moveList.classList.add('hidden');
+        const val = moveInp.value.trim();
+        if (!val) {
+          selectedMove = null;
+          delete moveInp.dataset.slug;
+          moveInp.setCustomValidity('Debes elegir un ataque válido de la lista.');
+          return;
+        }
+        if (selectedMove && val.toLowerCase() === selectedMove.label.toLowerCase()) {
+          moveInp.value = selectedMove.label;
+          moveInp.setCustomValidity('');
+          return;
+        }
+        const exact = currentLegalMoves.find(mv => mv.label.toLowerCase() === val.toLowerCase());
+        if (exact) {
+          applyMoveSelection(exact);
+        } else {
+          moveInp.value = '';
+          selectedMove = null;
+          delete moveInp.dataset.slug;
+          moveInp.setCustomValidity('Ataque inválido. Elige uno legal de este Pokémon.');
+        }
+      }, 150);
+    });
   });
 
   document.addEventListener('click', (e) => {
