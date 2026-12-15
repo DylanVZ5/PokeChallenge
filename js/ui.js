@@ -476,6 +476,10 @@ export async function buildTeamFormInputs(catalogs) {
   }
 }
 
+function closeAllDropdowns() {
+  document.querySelectorAll('.ac-dropdown').forEach(el => el.classList.add('hidden'));
+}
+
 function setupSlotAutocomplete(slotIdx, catalogs) {
   const pokeInput = document.querySelector(`input[name="poke-${slotIdx}"]`);
   const pokeList = document.getElementById(`poke-list-${slotIdx}`);
@@ -500,91 +504,117 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
       .join('');
   }
 
-  pokeInput.addEventListener('input', async () => {
-    const q = pokeInput.value.trim().toLowerCase();
-    pokeList.innerHTML = '';
-    if (q.length < 2) return pokeList.classList.add('hidden');
-
+  async function renderPokeDropdown(filterText = '') {
     const activeCatalogs = await getCatalogs(catalogs);
     const pokemonList = activeCatalogs?.pokemonList || [];
-    const matches = pokemonList.filter(p => p.label.toLowerCase().includes(q)).slice(0, 8);
-    if (!matches.length) return pokeList.classList.add('hidden');
+    const q = filterText.trim().toLowerCase();
+    const matches = q
+      ? pokemonList.filter(p => p.label.toLowerCase().includes(q))
+      : pokemonList;
 
-    matches.forEach(m => {
-      const div = document.createElement('div');
-      div.className = 'ac-option';
-      div.innerHTML = `${m.iconHtml || `<img class="ac-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${m.id}.png" alt="">`} <span>${m.label}</span>`;
-      div.onclick = () => selectPokemon(m);
-      pokeList.appendChild(div);
-    });
+    pokeList.innerHTML = '';
+    if (!matches.length) {
+      pokeList.innerHTML = '<div class="ac-empty">Sin resultados</div>';
+    } else {
+      matches.slice(0, 150).forEach(m => {
+        const div = document.createElement('div');
+        div.className = 'ac-option';
+        div.innerHTML = `${m.iconHtml || `<img class="ac-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${m.id}.png" alt="">`} <span>${m.label}</span>`;
+        div.onclick = () => selectPokemon(m);
+        pokeList.appendChild(div);
+      });
+    }
+    closeAllDropdowns();
     pokeList.classList.remove('hidden');
-  });
+  }
+
+  pokeInput.addEventListener('focus', () => renderPokeDropdown(pokeInput.value));
+  pokeInput.addEventListener('input', () => renderPokeDropdown(pokeInput.value));
 
   const itemInput = document.querySelector(`input[name="item-${slotIdx}"]`);
   const itemList = document.getElementById(`item-list-${slotIdx}`);
   const itemSlugHidden = document.getElementById(`item-slug-${slotIdx}`);
   const itemSprite = document.getElementById(`slot-item-sprite-${slotIdx}`);
 
-  itemInput.addEventListener('input', async () => {
-    const q = itemInput.value.trim().toLowerCase();
-    itemList.innerHTML = '';
-    if (q.length < 2) return itemList.classList.add('hidden');
-
+  async function renderItemDropdown(filterText = '') {
     const activeCatalogs = await getCatalogs(catalogs);
     const itemsList = activeCatalogs?.itemsList || [];
-    const matches = itemsList.filter(it => it.label.toLowerCase().includes(q)).slice(0, 8);
-    if (!matches.length) return itemList.classList.add('hidden');
+    const q = filterText.trim().toLowerCase();
+    const matches = q
+      ? itemsList.filter(it => it.label.toLowerCase().includes(q))
+      : itemsList;
 
-    matches.forEach(it => {
-      const div = document.createElement('div');
-      div.className = 'ac-option';
-      div.innerHTML = `${it.iconHtml || `<img class="ac-item-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${it.slug}.png" alt="">`} <span>${it.label}</span>`;
-      div.onclick = () => {
-        itemInput.value = it.label;
-        itemList.classList.add('hidden');
-        itemSlugHidden.value = it.slug;
-        itemSprite.src = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${it.slug}.png`;
-        itemSprite.classList.remove('hidden');
-      };
-      itemList.appendChild(div);
-    });
+    itemList.innerHTML = '';
+    if (!matches.length) {
+      itemList.innerHTML = '<div class="ac-empty">Sin resultados</div>';
+    } else {
+      matches.forEach(it => {
+        const div = document.createElement('div');
+        div.className = 'ac-option';
+        div.innerHTML = `${it.iconHtml || `<img class="ac-item-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${it.slug}.png" alt="">`} <span>${it.label}</span>`;
+        div.onclick = () => {
+          itemInput.value = it.label;
+          itemList.classList.add('hidden');
+          itemSlugHidden.value = it.slug;
+          itemSprite.src = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${it.slug}.png`;
+          itemSprite.classList.remove('hidden');
+        };
+        itemList.appendChild(div);
+      });
+    }
+    closeAllDropdowns();
     itemList.classList.remove('hidden');
-  });
+  }
+
+  itemInput.addEventListener('focus', () => renderItemDropdown(itemInput.value));
+  itemInput.addEventListener('input', () => renderItemDropdown(itemInput.value));
 
   [1, 2, 3, 4].forEach(mNum => {
     const moveInp = document.querySelector(`input[name="move${mNum}-${slotIdx}"]`);
     const moveList = document.getElementById(`move-list-${slotIdx}-${mNum}`);
 
-    moveInp.addEventListener('input', () => {
-      const q = moveInp.value.trim().toLowerCase();
+    function renderMoveDropdown(filterText = '') {
       moveList.innerHTML = '';
-      if (q.length < 2 || !currentLegalMoves.length) return moveList.classList.add('hidden');
+      if (!currentLegalMoves.length) {
+        moveList.innerHTML = '<div class="ac-empty">Selecciona primero un Pokémon</div>';
+        closeAllDropdowns();
+        moveList.classList.remove('hidden');
+        return;
+      }
 
-      const matches = currentLegalMoves.filter(mv => mv.label.toLowerCase().includes(q)).slice(0, 8);
-      if (!matches.length) return moveList.classList.add('hidden');
+      const q = filterText.trim().toLowerCase();
+      const matches = q
+        ? currentLegalMoves.filter(mv => mv.label.toLowerCase().includes(q))
+        : currentLegalMoves;
 
-      matches.forEach(mv => {
-        const div = document.createElement('div');
-        div.className = 'ac-option';
-        div.innerHTML = `${mv.iconHtml || ''} <span>${mv.label}</span> ${mv.badgeHtml || ''}`;
-        div.onclick = () => {
-          moveInp.value = mv.label;
-          moveInp.dataset.slug = mv.slug;
-          moveInp.dataset.type = mv.type || 'normal';
-          moveInp.dataset.damageClass = mv.damageClass || 'physical';
-          moveList.classList.add('hidden');
-        };
-        moveList.appendChild(div);
-      });
+      if (!matches.length) {
+        moveList.innerHTML = '<div class="ac-empty">Sin resultados</div>';
+      } else {
+        matches.forEach(mv => {
+          const div = document.createElement('div');
+          div.className = 'ac-option';
+          div.innerHTML = `${mv.iconHtml || ''} <span>${mv.label}</span> ${mv.badgeHtml || ''}`;
+          div.onclick = () => {
+            moveInp.value = mv.label;
+            moveInp.dataset.slug = mv.slug;
+            moveInp.dataset.type = mv.type || 'normal';
+            moveInp.dataset.damageClass = mv.damageClass || 'physical';
+            moveList.classList.add('hidden');
+          };
+          moveList.appendChild(div);
+        });
+      }
+      closeAllDropdowns();
       moveList.classList.remove('hidden');
-    });
+    }
+
+    moveInp.addEventListener('focus', () => renderMoveDropdown(moveInp.value));
+    moveInp.addEventListener('input', () => renderMoveDropdown(moveInp.value));
   });
 
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.ac-wrapper')) {
-      pokeList.classList.add('hidden');
-      itemList.classList.add('hidden');
-      [1, 2, 3, 4].forEach(m => document.getElementById(`move-list-${slotIdx}-${m}`)?.classList.add('hidden'));
+      closeAllDropdowns();
     }
   });
 }
