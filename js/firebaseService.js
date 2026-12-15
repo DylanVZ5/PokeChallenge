@@ -25,10 +25,11 @@ import {
   writeBatch
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
+// En producción (GitHub Pages), deploy.yml reemplaza "__FIREBASE_ENV_JSON__" por el objeto JSON real.
+// En local (localhost), sigue siendo string y carga ./env.local.js (ignorado por .gitignore).
 let envConfig = "__FIREBASE_ENV_JSON__";
 
 if (typeof envConfig === "string") {
-  // Estás en tu PC (localhost): carga tu archivo local ignorado por Git
   const localMod = await import('./env.local.js');
   envConfig = localMod.LOCAL_ENV;
 }
@@ -190,7 +191,7 @@ export async function createSupportTicket(ticketData) {
   return id;
 }
 
-export async function appendTicketMessage(ticketId, currentMessages, newMessage) {
+export async function sendTicketMessage(ticketId, currentMessages, newMessage) {
   const ref = doc(db, "tickets", ticketId);
   await updateDoc(ref, {
     messages: [...(currentMessages || []), newMessage],
@@ -230,3 +231,11 @@ export async function deleteTicketsByTournament(tournamentId) {
   snap.forEach((docSnap) => batch.delete(docSnap.ref));
   await batch.commit();
 }
+
+// --- Alias de compatibilidad para evitar errores si algún módulo usa nombres alternativos ---
+export const loginUserWithEmail = loginWithEmail;
+export const registerUserWithEmail = registerWithEmail;
+export const appendTicketMessage = sendTicketMessage;
+export const createTicket = createSupportTicket;
+export const deleteTicket = deleteSupportTicket;
+export const updateTicketStatus = setTicketStatus;
