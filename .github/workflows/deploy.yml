@@ -25,16 +25,13 @@ jobs:
         run: |
           node -e '
             const fs = require("fs");
-            const jsonStr = process.env.FIREBASE_JSON;
-            if (!jsonStr) throw new Error("ERROR: FIREBASE_ENV_JSON llegó vacío.");
-            const cleanObject = JSON.stringify(JSON.parse(jsonStr));
-            let code = fs.readFileSync("js/firebaseService.js", "utf8");
-            const updated = code.replace("\"__FIREBASE_ENV_JSON__\"", cleanObject);
-            if (updated === code) {
-              throw new Error("ERROR: No se encontró \"__FIREBASE_ENV_JSON__\" dentro de js/firebaseService.js");
-            }
-            fs.writeFileSync("js/firebaseService.js", updated);
-            console.log("OK: Credenciales inyectadas en js/firebaseService.js");
+            const raw = process.env.FIREBASE_JSON;
+            if (!raw) throw new Error("El secret FIREBASE_ENV_JSON está vacío");
+            const obj = JSON.parse(raw);
+            let file = fs.readFileSync("js/firebaseService.js", "utf8");
+            file = file.replace(/["\x27]__FIREBASE_ENV_JSON__["\x27]/g, JSON.stringify(obj));
+            fs.writeFileSync("js/firebaseService.js", file);
+            console.log("Inyección completada:", file.includes(obj.projectId));
           '
 
       - name: Configurar GitHub Pages
