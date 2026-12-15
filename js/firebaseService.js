@@ -12,33 +12,51 @@ import {
   browserLocalPersistence
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 import {
-  getFirestore, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, query, orderBy, arrayUnion, where, getDocs, writeBatch
+  getFirestore,
+  collection,
+  doc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+  query,
+  where,
+  getDocs,
+  writeBatch
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-// MANTÉN AQUÍ TU CONFIGURACIÓN ACTUAL DE FIREBASE:
-import { LOCAL_ENV } from './env.local.js';
+
+// --- AQUÍ VA EL BLOQUE DE RESPALDO ---
+let envConfig = null;
+try {
+  // 1. Intenta cargar tu archivo local (cuando pruebas en VS Code / localhost)
+  const localMod = await import('./env.local.js');
+  envConfig = localMod.LOCAL_ENV;
+} catch {
+  // 2. Si no existe (en GitHub Pages), carga el generado por GitHub Actions
+  const prodMod = await import('./env.prod.js');
+  envConfig = prodMod.LOCAL_ENV;
+}
 
 const firebaseConfig = {
-  apiKey: LOCAL_ENV.apiKey,
-  authDomain: LOCAL_ENV.authDomain,
-  projectId: LOCAL_ENV.projectId,
-  storageBucket: LOCAL_ENV.storageBucket,
-  messagingSenderId: LOCAL_ENV.messagingSenderId,
-  appId: LOCAL_ENV.appId,
-  measurementId: LOCAL_ENV.measurementId
+  apiKey: envConfig.apiKey,
+  authDomain: envConfig.authDomain,
+  projectId: envConfig.projectId,
+  storageBucket: envConfig.storageBucket,
+  messagingSenderId: envConfig.messagingSenderId,
+  appId: envConfig.appId,
+  measurementId: envConfig.measurementId
 };
 
-export const ADMIN_EMAIL = LOCAL_ENV.adminEmail.toLowerCase();
+export const ADMIN_EMAIL = envConfig.adminEmail.toLowerCase();
+// ------------------------------------
 
-// Instancia principal para jugadores (index.html)
 const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const db = getFirestore(app);
-const googleProvider = new GoogleAuthProvider();
-
-// Instancia aislada exclusivamente para el panel de administración (admin.html)
 const adminApp = initializeApp(firebaseConfig, "PokeChallengeAdminInstance");
+
+export const auth = getAuth(app);
 export const adminAuth = getAuth(adminApp);
-// Guarda la sesión de admin en su propia clave del navegador sin afectar la sesión pública
+export const db = getFirestore(app);
+
 setPersistence(adminAuth, browserLocalPersistence).catch(() => {});
 
 // --- Autenticación de Jugadores (index.html) ---

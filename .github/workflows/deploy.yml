@@ -19,9 +19,17 @@ jobs:
       - name: Descargar código
         uses: actions/checkout@v4
 
-      - name: Generar js/env.local.js desde Secret
+      - name: Generar js/env.prod.js desde Secret
+        env:
+          FIREBASE_JSON: ${{ secrets.FIREBASE_ENV_JSON }}
         run: |
-          printf 'export const LOCAL_ENV = %s;\n' '${{ secrets.FIREBASE_ENV_JSON }}' > js/env.local.js
+          if [ -z "$FIREBASE_JSON" ]; then
+            echo "ERROR: El secreto FIREBASE_ENV_JSON está vacío."
+            exit 1
+          fi
+          cat <<EOF > js/env.prod.js
+          export const LOCAL_ENV = $FIREBASE_JSON;
+          EOF
 
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
