@@ -239,3 +239,4 @@ export const appendTicketMessage = sendTicketMessage;
 export const createTicket = createSupportTicket;
 export const deleteTicket = deleteSupportTicket;
 export const updateTicketStatus = setTicketStatus;
+export const watchAdminUser = watchAdminAuth;
