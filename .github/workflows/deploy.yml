@@ -29,7 +29,7 @@ jobs:
             if (!jsonStr) throw new Error("El secret FIREBASE_ENV_JSON está vacío");
             JSON.parse(jsonStr); // Valida que el JSON esté bien escrito
             let code = fs.readFileSync("js/firebaseService.js", "utf8");
-            code = code.replace("\"__FIREBASE_ENV_JSON__\"", jsonStr);
+            code = code.replace("\"FIREBASE_ENV_JSON\"", jsonStr);
             fs.writeFileSync("js/firebaseService.js", code);
             console.log("Credenciales inyectadas correctamente.");
           '
