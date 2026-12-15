@@ -593,47 +593,129 @@ export async function buildTeamFormInputs(catalogs) {
   getCatalogs(catalogs).catch(() => {});
 }
 
-async function fetchSilphScopeRentalTeam(code) {
-  const targetUrl = `https://silph-scope.com/rentals/${encodeURIComponent(code)}`;
+async function fetchWithCorsProxy(targetUrl) {
   const proxies = [
     `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
-    `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`
+    `https://corsproxy.io/?url=${encodeURIComponent(targetUrl)}`,
+    `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}`
   ];
 
-  let html = '';
   for (const proxyUrl of proxies) {
     try {
       const res = await fetch(proxyUrl);
       if (res.ok) {
-        html = await res.text();
-        if (html && html.length > 200) break;
+        const text = await res.text();
+        if (text && text.length > 50) return text;
       }
     } catch {
       // Probar siguiente proxy
     }
   }
+  return '';
+}
 
-  if (!html) return [];
+function normalizeSilphPokemon(mon) {
+  if (!mon || typeof mon !== 'object') return null;
+  const species = mon.species || mon.pokemon || mon.name || mon.slug || '';
+  if (!species) return null;
 
-  // 1. Buscar si la página incluye un bloque Showdown o JSON embebido
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  const preOrTextarea = Array.from(doc.querySelectorAll('textarea, pre, code'))
-    .map(el => el.textContent || '')
-    .find(txt => txt.includes('Ability:') && txt.includes('- '));
+  const item = mon.item || mon.heldItem || mon.held_item || '';
+  const ability = mon.ability || '';
+  const nature = String(mon.nature || '').toLowerCase();
+  const rawMoves = Array.isArray(mon.moves) ? mon.moves : [];
+  const moves = rawMoves
+    .map(m => (typeof m === 'string' ? m : (m?.name || m?.move || '')))
+    .filter(Boolean)
+    .slice(0, 4);
 
-  if (preOrTextarea) {
-    return parseShowdownTeam(preOrTextarea);
+  return { species, item, ability, nature, moves };
+}
+
+function extractTeamFromSilphPayload(data, targetCode) {
+  if (!data) return [];
+
+  // Si es un array de rentals, buscar el que coincide con el código
+  if (Array.isArray(data)) {
+    const match = data.find(r =>
+      String(r?.code || r?.rentalCode || r?.id || '').toUpperCase() === targetCode
+    );
+    if (match) return extractTeamFromSilphPayload(match, targetCode);
+
+    // Si es directamente el array de 6 Pokémon
+    const mons = data.map(normalizeSilphPokemon).filter(Boolean);
+    if (mons.length > 0 && mons[0].moves.length > 0) return mons.slice(0, 6);
+    return [];
   }
 
-  // 2. Buscar datos serializados de Next.js / RSC en los scripts de la página
+  if (typeof data === 'object') {
+    const candidateArrays = [data.team, data.pokemon, data.pokemons, data.roster, data.members, data.slots];
+    for (const arr of candidateArrays) {
+      if (Array.isArray(arr) && arr.length) {
+        const mons = arr.map(normalizeSilphPokemon).filter(Boolean);
+        if (mons.length) return mons.slice(0, 6);
+      }
+    }
+    if (data.rental) return extractTeamFromSilphPayload(data.rental, targetCode);
+    if (data.data) return extractTeamFromSilphPayload(data.data, targetCode);
+    if (data.rentals) return extractTeamFromSilphPayload(data.rentals, targetCode);
+  }
+
+  return [];
+}
+
+async function fetchSilphScopeRentalTeam(code) {
+  const cleanCode = code.trim().toUpperCase();
+
+  // 1. Intentar endpoints JSON habituales de Silph Scope
+  const apiCandidates = [
+    `https://silph-scope.com/api/rentals/${encodeURIComponent(cleanCode)}`,
+    `https://silph-scope.com/api/rentals?code=${encodeURIComponent(cleanCode)}`,
+    `https://silph-scope.com/api/rentals`
+  ];
+
+  for (const apiUrl of apiCandidates) {
+    const raw = await fetchWithCorsProxy(apiUrl);
+    if (!raw) continue;
+    try {
+      const json = JSON.parse(raw);
+      const team = extractTeamFromSilphPayload(json, cleanCode);
+      if (team.length) return team;
+    } catch {
+      // No era JSON válido, continuar
+    }
+  }
+
+  // 2. Fallback: descargar el HTML de la página del rental y extraer el JSON de Next.js (__NEXT_DATA__ o RSC payload)
+  const html = await fetchWithCorsProxy(`https://silph-scope.com/rentals/${encodeURIComponent(cleanCode)}`);
+  if (!html) return [];
+
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const nextDataEl = doc.getElementById('__NEXT_DATA__');
+  if (nextDataEl?.textContent) {
+    try {
+      const nextJson = JSON.parse(nextDataEl.textContent);
+      const team = extractTeamFromSilphPayload(nextJson?.props?.pageProps, cleanCode);
+      if (team.length) return team;
+    } catch {
+      // Continuar con scripts RSC
+    }
+  }
+
+  // 3. Buscar bloques JSON serializados dentro de los scripts de la página que contengan el código
   const scriptsText = Array.from(doc.querySelectorAll('script'))
     .map(s => s.textContent || '')
     .join('\n');
 
-  const pasteMatch = scriptsText.match(/([A-Z][a-zA-Z0-9-]+(?:\s*@\s*[^"\\]+)?\\nAbility:\s*[^"\\]+(?:\\n[^"\\]+)+)/);
-  if (pasteMatch) {
-    const unescaped = pasteMatch[1].replace(/\\n/g, '\n').replace(/\\"/g, '"');
-    return parseShowdownTeam(unescaped);
+  const codeIdx = scriptsText.indexOf(cleanCode);
+  if (codeIdx !== -1) {
+    const slice = scriptsText.slice(Math.max(0, codeIdx - 500), codeIdx + 4000)
+      .replace(/\\"/g, '"')
+      .replace(/\\n/g, '\n');
+
+    const pasteMatch = slice.match(/([A-Z][a-zA-Z0-9-]+(?:\s*@\s*[^\n"]+)?\nAbility:\s*[^\n"]+(?:\n[^\n"]+)+)/);
+    if (pasteMatch) {
+      return parseShowdownTeam(pasteMatch[1]);
+    }
   }
 
   return [];
