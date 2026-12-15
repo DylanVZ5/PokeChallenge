@@ -19,17 +19,20 @@ jobs:
       - name: Descargar código
         uses: actions/checkout@v4
 
-      - name: Generar js/env.prod.js desde Secret
+      - name: Inyectar FIREBASE_ENV_JSON en firebaseService.js
         env:
           FIREBASE_JSON: ${{ secrets.FIREBASE_ENV_JSON }}
         run: |
-          if [ -z "$FIREBASE_JSON" ]; then
-            echo "ERROR: El secreto FIREBASE_ENV_JSON está vacío."
-            exit 1
-          fi
-          cat <<EOF > js/env.prod.js
-          export const LOCAL_ENV = $FIREBASE_JSON;
-          EOF
+          node -e '
+            const fs = require("fs");
+            const jsonStr = process.env.FIREBASE_JSON;
+            if (!jsonStr) throw new Error("El secret FIREBASE_ENV_JSON está vacío");
+            JSON.parse(jsonStr); // Valida que el JSON esté bien escrito
+            let code = fs.readFileSync("js/firebaseService.js", "utf8");
+            code = code.replace("\"__FIREBASE_ENV_JSON__\"", jsonStr);
+            fs.writeFileSync("js/firebaseService.js", code);
+            console.log("Credenciales inyectadas correctamente.");
+          '
 
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5

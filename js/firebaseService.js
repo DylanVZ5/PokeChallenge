@@ -25,10 +25,13 @@ import {
   writeBatch
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
-// Detecta si se ejecuta en local o en producción (GitHub Pages) sin provocar 404 en consola
-const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-const envMod = await import(isLocal ? './env.local.js' : './env.prod.js');
-const envConfig = envMod.LOCAL_ENV;
+let envConfig = "__FIREBASE_ENV_JSON__";
+
+if (typeof envConfig === "string") {
+  // Estás en tu PC (localhost): carga tu archivo local ignorado por Git
+  const localMod = await import('./env.local.js');
+  envConfig = localMod.LOCAL_ENV;
+}
 
 const firebaseConfig = {
   apiKey: envConfig.apiKey,
