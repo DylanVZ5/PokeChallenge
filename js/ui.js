@@ -1,40 +1,17 @@
 import { SHOWDOWN_AVATARS, getAvatarUrl, formatLocalTournamentDate } from './mockData.js';
-import * as pokeApi from './pokeApi.js';
+import { loadInitialCatalogs, fetchPokemonDetailsEs, NATURES_ES } from './pokeApi.js';
 
-const { fetchPokemonDetailsEs } = pokeApi;
+let cachedCatalogs = null;
 
-const NATURES_ES = [
-  "Fuerte (Neutra)", "Osada (+Def, -Atk)", "Modesta (+SpA, -Atk)", "Serena (+SpD, -Atk)", "Miedosa (+Spe, -Atk)",
-  "Huraña (+Atk, -Def)", "Dócil (Neutra)", "Afable (+SpA, -Def)", "Amable (+SpD, -Def)", "Activa (+Spe, -Def)",
-  "Firme (+Atk, -SpA)", "Agitada (+Def, -SpA)", "Tímida (Neutra)", "Cauta (+SpD, -SpA)", "Alegre (+Spe, -SpA)",
-  "Pícara (+Atk, -SpD)", "Floja (+Def, -SpD)", "Alocada (+SpA, -SpD)", "Rara (Neutra)", "Ingenua (+Spe, -SpD)",
-  "Audaz (+Atk, -Spe)", "Plácida (+Def, -Spe)", "Mansa (+SpA, -Spe)", "Grosera (+SpD, -Spe)", "Seria (Neutra)"
-];
-
-let cachedCatalogs = { pokemon: [], items: [] };
-
-async function ensureCatalogs(externalCatalogs) {
-  if (externalCatalogs?.pokemon?.length && externalCatalogs?.items?.length) {
+async function getCatalogs(externalCatalogs) {
+  if (externalCatalogs?.pokemonList?.length && externalCatalogs?.itemsList?.length) {
     cachedCatalogs = externalCatalogs;
     return cachedCatalogs;
   }
-  if (cachedCatalogs.pokemon.length && cachedCatalogs.items.length) {
+  if (cachedCatalogs?.pokemonList?.length && cachedCatalogs?.itemsList?.length) {
     return cachedCatalogs;
   }
-
-  // Busca dinámicamente cualquier función de carga en pokeApi.js
-  const loaderFn =
-    pokeApi.loadPokeCatalogsEs ||
-    pokeApi.loadPokemonCatalogs ||
-    pokeApi.fetchCatalogsEs ||
-    pokeApi.initPokeApi;
-
-  if (typeof loaderFn === 'function') {
-    const loaded = await loaderFn();
-    if (loaded?.pokemon) cachedCatalogs.pokemon = loaded.pokemon;
-    if (loaded?.items) cachedCatalogs.items = loaded.items;
-  }
-
+  cachedCatalogs = await loadInitialCatalogs();
   return cachedCatalogs;
 }
 
@@ -431,7 +408,7 @@ export function openTeamModal(player) {
 }
 
 export async function buildTeamFormInputs(catalogs) {
-  const resolvedCatalogs = await ensureCatalogs(catalogs);
+  const resolvedCatalogs = await getCatalogs(catalogs);
 
   const avatarSelect = document.getElementById('reg-avatar');
   const previewImg = document.getElementById('preview-avatar');
@@ -509,13 +486,13 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
   let currentLegalMoves = [];
 
   async function selectPokemon(pokeEntry) {
-    pokeInput.value = pokeEntry.name;
+    pokeInput.value = pokeEntry.label;
     pokeIdHidden.value = pokeEntry.id;
     slotSprite.src = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${pokeEntry.id}.png`;
     pokeList.classList.add('hidden');
 
-    abilitySelect.innerHTML = '<option value="">Cargando habilidades...</option>';
-    const details = await fetchPokemonDetailsEs(pokeEntry.id);
+    abilitySelect.innerHTML = '<option value="">Cargando habilidades y movimientos...</option>';
+    const details = await fetchPokemonDetailsEs(pokeEntry.slug || pokeEntry.id);
     currentLegalMoves = details?.moves || [];
 
     abilitySelect.innerHTML = (details?.abilities || [])
@@ -528,15 +505,15 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
     pokeList.innerHTML = '';
     if (q.length < 2) return pokeList.classList.add('hidden');
 
-    const activeCatalogs = await ensureCatalogs(catalogs);
-    const pokemonList = activeCatalogs?.pokemon || [];
-    const matches = pokemonList.filter(p => p.name.toLowerCase().includes(q)).slice(0, 8);
+    const activeCatalogs = await getCatalogs(catalogs);
+    const pokemonList = activeCatalogs?.pokemonList || [];
+    const matches = pokemonList.filter(p => p.label.toLowerCase().includes(q)).slice(0, 8);
     if (!matches.length) return pokeList.classList.add('hidden');
 
     matches.forEach(m => {
       const div = document.createElement('div');
       div.className = 'ac-option';
-      div.innerHTML = `<img class="ac-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${m.id}.png" alt=""> <span>${m.name}</span>`;
+      div.innerHTML = `${m.iconHtml || `<img class="ac-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${m.id}.png" alt="">`} <span>${m.label}</span>`;
       div.onclick = () => selectPokemon(m);
       pokeList.appendChild(div);
     });
@@ -553,17 +530,17 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
     itemList.innerHTML = '';
     if (q.length < 2) return itemList.classList.add('hidden');
 
-    const activeCatalogs = await ensureCatalogs(catalogs);
-    const itemsList = activeCatalogs?.items || [];
-    const matches = itemsList.filter(it => it.name.toLowerCase().includes(q)).slice(0, 8);
+    const activeCatalogs = await getCatalogs(catalogs);
+    const itemsList = activeCatalogs?.itemsList || [];
+    const matches = itemsList.filter(it => it.label.toLowerCase().includes(q)).slice(0, 8);
     if (!matches.length) return itemList.classList.add('hidden');
 
     matches.forEach(it => {
       const div = document.createElement('div');
       div.className = 'ac-option';
-      div.innerHTML = `<img class="ac-item-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${it.slug}.png" alt="" onerror="this.style.display='none'"> <span>${it.name}</span>`;
+      div.innerHTML = `${it.iconHtml || `<img class="ac-item-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${it.slug}.png" alt="">`} <span>${it.label}</span>`;
       div.onclick = () => {
-        itemInput.value = it.name;
+        itemInput.value = it.label;
         itemList.classList.add('hidden');
         itemSlugHidden.value = it.slug;
         itemSprite.src = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${it.slug}.png`;
@@ -583,15 +560,15 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
       moveList.innerHTML = '';
       if (q.length < 2 || !currentLegalMoves.length) return moveList.classList.add('hidden');
 
-      const matches = currentLegalMoves.filter(mv => mv.name.toLowerCase().includes(q)).slice(0, 8);
+      const matches = currentLegalMoves.filter(mv => mv.label.toLowerCase().includes(q)).slice(0, 8);
       if (!matches.length) return moveList.classList.add('hidden');
 
       matches.forEach(mv => {
         const div = document.createElement('div');
         div.className = 'ac-option';
-        div.innerHTML = `<span>${mv.name}</span> <span class="move-class-tag" style="margin-left:auto;">${mv.damageClass === 'special' ? 'ESP' : mv.damageClass === 'status' ? 'EST' : 'FÍS'}</span>`;
+        div.innerHTML = `${mv.iconHtml || ''} <span>${mv.label}</span> ${mv.badgeHtml || ''}`;
         div.onclick = () => {
-          moveInp.value = mv.name;
+          moveInp.value = mv.label;
           moveInp.dataset.slug = mv.slug;
           moveInp.dataset.type = mv.type || 'normal';
           moveInp.dataset.damageClass = mv.damageClass || 'physical';
