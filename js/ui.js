@@ -435,14 +435,13 @@ export async function buildTeamFormInputs(catalogs) {
   if (!container) return;
   container.innerHTML = '';
 
-  // Barra superior de Importación Rápida (Showdown / Pokepaste + Código Rental Silph Scope)
   const importBar = document.createElement('div');
   importBar.style.cssText = 'grid-column: 1 / -1; background: rgba(15, 23, 42, 0.75); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 1rem; margin-bottom: 0.5rem;';
   importBar.innerHTML = `
     <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem;">
       <div>
         <strong style="color:var(--text-main); font-size:0.95rem;">Importar Equipo Rápido (Showdown / Pokepaste o Código Rental)</strong>
-        <span class="subtitle" style="display:block; font-size:0.8rem;">Pega tu equipo en formato Showdown para rellenar los 6 Pokémon al instante o guarda tu código Rental de Pokémon Champions.</span>
+        <span class="subtitle" style="display:block; font-size:0.8rem;">Pega tu equipo en formato Showdown o ingresa un Código Rental de Silph Scope para rellenar los 6 Pokémon automáticamente.</span>
       </div>
       <div style="display:flex; flex-wrap:wrap; gap:0.5rem;">
         <button type="button" id="toggle-paste-box-btn" class="btn btn-outline btn-sm">📋 Pegar Showdown / Pokepaste</button>
@@ -454,8 +453,10 @@ export async function buildTeamFormInputs(catalogs) {
       <label style="font-size:0.8rem; color:var(--text-muted); display:block; margin-bottom:0.35rem;">Código de Equipo de Alquiler (Silph Scope / Pokémon Champions)</label>
       <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
         <input type="text" id="reg-rental-code" name="rental-code" maxlength="16" placeholder="Ej: SW4HJ4JLHC" style="max-width:220px; text-transform:uppercase; font-family:monospace; letter-spacing:1px;">
-        <a id="silph-scope-link" href="https://silph-scope.com/rentals" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Abrir en Silph Scope ↗</a>
+        <button type="button" id="import-rental-code-btn" class="btn btn-primary btn-sm">Importar Equipo desde Código</button>
+        <a id="silph-scope-link" href="https://silph-scope.com/rentals" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Ver en Silph Scope ↗</a>
       </div>
+      <span id="rental-import-status" class="subtitle" style="display:block; font-size:0.8rem; margin-top:0.45rem;"></span>
     </div>
 
     <div id="showdown-paste-panel" class="hidden" style="margin-top:0.85rem; padding-top:0.85rem; border-top:1px solid var(--border-subtle);">
@@ -521,7 +522,6 @@ export async function buildTeamFormInputs(catalogs) {
     slotControllers.push(setupSlotAutocomplete(i, catalogs));
   }
 
-  // Eventos de los paneles de Importación y Código Rental
   const pastePanel = document.getElementById('showdown-paste-panel');
   const rentalPanel = document.getElementById('rental-code-panel');
   document.getElementById('toggle-paste-box-btn')?.addEventListener('click', () => {
@@ -543,16 +543,11 @@ export async function buildTeamFormInputs(catalogs) {
     }
   });
 
-  document.getElementById('apply-showdown-paste-btn')?.addEventListener('click', async () => {
-    const raw = document.getElementById('showdown-paste-textarea')?.value || '';
-    const statusEl = document.getElementById('paste-import-status');
-    const blocks = parseShowdownTeam(raw);
-
+  async function applyBlocksToForm(blocks, statusEl) {
     if (!blocks.length) {
-      if (statusEl) statusEl.textContent = 'No se detectó ningún Pokémon válido en el texto pegado.';
+      if (statusEl) statusEl.textContent = 'No se detectó ningún Pokémon válido.';
       return;
     }
-
     if (statusEl) statusEl.textContent = `Importando ${Math.min(blocks.length, 6)} Pokémon y traduciendo datos...`;
     const activeCatalogs = await getCatalogs(catalogs);
 
@@ -561,9 +556,87 @@ export async function buildTeamFormInputs(catalogs) {
     }
 
     if (statusEl) statusEl.textContent = `¡Listo! Se rellenaron ${Math.min(blocks.length, 6)} Pokémon correctamente.`;
+  }
+
+  document.getElementById('apply-showdown-paste-btn')?.addEventListener('click', async () => {
+    const raw = document.getElementById('showdown-paste-textarea')?.value || '';
+    const statusEl = document.getElementById('paste-import-status');
+    const blocks = parseShowdownTeam(raw);
+    await applyBlocksToForm(blocks, statusEl);
+  });
+
+  document.getElementById('import-rental-code-btn')?.addEventListener('click', async () => {
+    const code = (rentalInput?.value || '').trim().toUpperCase();
+    const statusEl = document.getElementById('rental-import-status');
+    if (!code) {
+      if (statusEl) statusEl.textContent = 'Escribe un código Rental primero (ej: SW4HJ4JLHC).';
+      return;
+    }
+    if (statusEl) statusEl.textContent = `Consultando código ${code} en Silph Scope...`;
+
+    try {
+      const blocks = await fetchSilphScopeRentalTeam(code);
+      if (!blocks || !blocks.length) {
+        if (statusEl) {
+          statusEl.textContent = 'No se pudo extraer automáticamente este código (puede ser privado o requerir copia manual desde Silph Scope). Ábrelo con "Ver en Silph Scope ↗" y pega su Showdown Paste.';
+        }
+        return;
+      }
+      await applyBlocksToForm(blocks, statusEl);
+    } catch {
+      if (statusEl) {
+        statusEl.textContent = 'Error de conexión al consultar Silph Scope. Ábrelo con "Ver en Silph Scope ↗" y pega su Showdown Paste.';
+      }
+    }
   });
 
   getCatalogs(catalogs).catch(() => {});
+}
+
+async function fetchSilphScopeRentalTeam(code) {
+  const targetUrl = `https://silph-scope.com/rentals/${encodeURIComponent(code)}`;
+  const proxies = [
+    `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
+    `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`
+  ];
+
+  let html = '';
+  for (const proxyUrl of proxies) {
+    try {
+      const res = await fetch(proxyUrl);
+      if (res.ok) {
+        html = await res.text();
+        if (html && html.length > 200) break;
+      }
+    } catch {
+      // Probar siguiente proxy
+    }
+  }
+
+  if (!html) return [];
+
+  // 1. Buscar si la página incluye un bloque Showdown o JSON embebido
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const preOrTextarea = Array.from(doc.querySelectorAll('textarea, pre, code'))
+    .map(el => el.textContent || '')
+    .find(txt => txt.includes('Ability:') && txt.includes('- '));
+
+  if (preOrTextarea) {
+    return parseShowdownTeam(preOrTextarea);
+  }
+
+  // 2. Buscar datos serializados de Next.js / RSC en los scripts de la página
+  const scriptsText = Array.from(doc.querySelectorAll('script'))
+    .map(s => s.textContent || '')
+    .join('\n');
+
+  const pasteMatch = scriptsText.match(/([A-Z][a-zA-Z0-9-]+(?:\s*@\s*[^"\\]+)?\\nAbility:\s*[^"\\]+(?:\\n[^"\\]+)+)/);
+  if (pasteMatch) {
+    const unescaped = pasteMatch[1].replace(/\\n/g, '\n').replace(/\\"/g, '"');
+    return parseShowdownTeam(unescaped);
+  }
+
+  return [];
 }
 
 function parseShowdownTeam(rawText) {
@@ -578,7 +651,6 @@ function parseShowdownTeam(rawText) {
     const firstLine = lines[0] || '';
     const [leftSide, itemPart] = firstLine.split('@').map(s => s.trim());
 
-    // Soporta "Apodo (Pokemon) (M/F)" o "Pokemon (M/F)" o "Vivillon-Marine"
     let speciesRaw = leftSide.replace(/\s*\([MF]\)\s*$/i, '').trim();
     const parenMatch = speciesRaw.match(/\(([^()]+)\)$/);
     if (parenMatch) {
@@ -927,27 +999,26 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
     }
   });
 
-  // Función que rellena el slot automáticamente desde un bloque de Showdown
   async function importFromShowdownBlock(block, activeCatalogs) {
     const pokemonList = activeCatalogs?.pokemonList || [];
     const itemsList = activeCatalogs?.itemsList || [];
     const targetSlug = toSlug(block.species);
+    const baseSpeciesSlug = targetSlug.split('-')[0];
 
-    const pokeEntry = pokemonList.find(
-      p => p.slug === targetSlug ||
-           p.label.toLowerCase() === block.species.toLowerCase() ||
-           p.slug.startsWith(`${targetSlug}-`)
-    );
+    // 1. Coincidencia exacta -> 2. Subforma -> 3. Especie base (para variantes cosméticas como Vivillon-Marine, Alcremie-*, Florges-*, etc.)
+    const pokeEntry =
+      pokemonList.find(p => p.slug === targetSlug || p.label.toLowerCase() === block.species.toLowerCase()) ||
+      pokemonList.find(p => p.slug.startsWith(`${targetSlug}-`)) ||
+      pokemonList.find(p => p.slug === baseSpeciesSlug);
+
     if (!pokeEntry) return;
 
     await selectPokemon(pokeEntry);
 
-    // Naturaleza
     if (block.nature && NATURE_EN_TO_ES[block.nature] && natureSelect) {
       natureSelect.value = NATURE_EN_TO_ES[block.nature];
     }
 
-    // Habilidad (soporta "CursedBody" o "Cursed Body" o en español)
     if (block.ability && currentAbilities.length) {
       const abSlug = toSlug(block.ability);
       const matchedAb = currentAbilities.find(
@@ -958,7 +1029,6 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
       }
     }
 
-    // Objeto (traduce "Gengarite", "Passho Berry", "Focus Sash", etc.)
     if (block.item) {
       const resolvedItem = await resolveItemFromShowdownName(block.item, itemsList);
       if (resolvedItem) {
@@ -969,7 +1039,6 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
       resetItemSelection();
     }
 
-    // Movimientos (traduce "Perish Song", "Electro Shot", "Parting Shot", etc.)
     block.moves.forEach((mvText, idx) => {
       if (idx >= 4) return;
       const mvSlug = toSlug(mvText);
