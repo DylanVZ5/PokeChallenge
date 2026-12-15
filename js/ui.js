@@ -1,5 +1,14 @@
 import { SHOWDOWN_AVATARS, getAvatarUrl, formatLocalTournamentDate } from './mockData.js';
-import { loadInitialCatalogs, getInstantItemsList, fetchPokemonDetailsEs, NATURES_ES, DAMAGE_CLASS_INFO } from './pokeApi.js';
+import {
+  loadInitialCatalogs,
+  getInstantItemsList,
+  fetchPokemonDetailsEs,
+  resolveItemFromShowdownName,
+  toSlug,
+  NATURES_ES,
+  NATURE_EN_TO_ES,
+  DAMAGE_CLASS_INFO
+} from './pokeApi.js';
 
 let cachedCatalogs = null;
 
@@ -129,7 +138,6 @@ export function renderBracket(rounds, isAdmin, status, onSelectTeam, onDeclareWi
       [match.p1, match.p2].forEach((player, slotOffset) => {
         const flatIdx = matchIdx * 2 + slotOffset;
         const slot = document.createElement('div');
-        // Solo marcar ganador visualmente si el torneo ya inició
         const isWinner = hasStarted && match.winner && player && match.winner.id === player.id;
         slot.className = `player-slot ${isWinner ? 'winner' : ''} ${!player ? 'empty-slot' : ''}`;
 
@@ -231,7 +239,6 @@ export function renderBracket(rounds, isAdmin, status, onSelectTeam, onDeclareWi
     container.appendChild(col);
   });
 
-  // Solo mostrar la columna final de GANADOR si el torneo ya inició/finalizó
   const finalRoundMatches = normalizedRounds[normalizedRounds.length - 1] || [];
   const finalWinner = hasStarted ? (champion || finalRoundMatches[0]?.winner || null) : null;
 
@@ -364,7 +371,10 @@ export function openTeamModal(player) {
 
   if (avatarEl) avatarEl.src = getAvatarUrl(player.avatar);
   if (nameEl) nameEl.textContent = player.user;
-  if (ignEl) ignEl.textContent = `Nombre en Pokémon Champions: ${player.ign}`;
+  if (ignEl) {
+    const rentalText = player.rentalCode ? ` • Código Rental: ${player.rentalCode}` : '';
+    ignEl.textContent = `Nombre en Pokémon Champions: ${player.ign}${rentalText}`;
+  }
 
   if (grid) {
     grid.className = 'team-grid';
@@ -425,6 +435,40 @@ export async function buildTeamFormInputs(catalogs) {
   if (!container) return;
   container.innerHTML = '';
 
+  // Barra superior de Importación Rápida (Showdown / Pokepaste + Código Rental Silph Scope)
+  const importBar = document.createElement('div');
+  importBar.style.cssText = 'grid-column: 1 / -1; background: rgba(15, 23, 42, 0.75); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 1rem; margin-bottom: 0.5rem;';
+  importBar.innerHTML = `
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:0.75rem;">
+      <div>
+        <strong style="color:var(--text-main); font-size:0.95rem;">Importar Equipo Rápido (Showdown / Pokepaste o Código Rental)</strong>
+        <span class="subtitle" style="display:block; font-size:0.8rem;">Pega tu equipo en formato Showdown para rellenar los 6 Pokémon al instante o guarda tu código Rental de Pokémon Champions.</span>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:0.5rem;">
+        <button type="button" id="toggle-paste-box-btn" class="btn btn-outline btn-sm">📋 Pegar Showdown / Pokepaste</button>
+        <button type="button" id="toggle-rental-box-btn" class="btn btn-outline btn-sm">🔑 Código Rental Champions</button>
+      </div>
+    </div>
+
+    <div id="rental-code-panel" class="hidden" style="margin-top:0.85rem; padding-top:0.85rem; border-top:1px solid var(--border-subtle);">
+      <label style="font-size:0.8rem; color:var(--text-muted); display:block; margin-bottom:0.35rem;">Código de Equipo de Alquiler (Silph Scope / Pokémon Champions)</label>
+      <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
+        <input type="text" id="reg-rental-code" name="rental-code" maxlength="16" placeholder="Ej: SW4HJ4JLHC" style="max-width:220px; text-transform:uppercase; font-family:monospace; letter-spacing:1px;">
+        <a id="silph-scope-link" href="https://silph-scope.com/rentals" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">Abrir en Silph Scope ↗</a>
+      </div>
+    </div>
+
+    <div id="showdown-paste-panel" class="hidden" style="margin-top:0.85rem; padding-top:0.85rem; border-top:1px solid var(--border-subtle);">
+      <textarea id="showdown-paste-textarea" rows="8" placeholder="Gengar @ Gengarite&#10;Ability: Cursed Body&#10;Modest Nature&#10;- Protect&#10;- Perish Song&#10;- Shadow Ball&#10;- Sludge Bomb" style="width:100%; background:var(--bg-input, #0b1120); color:var(--text-main); border:1px solid var(--border-subtle); border-radius:8px; padding:0.65rem; font-family:monospace; font-size:0.82rem; resize:vertical;"></textarea>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; margin-top:0.5rem;">
+        <span id="paste-import-status" class="subtitle" style="font-size:0.8rem;"></span>
+        <button type="button" id="apply-showdown-paste-btn" class="btn btn-primary btn-sm">Autocompletar 6 Pokémon</button>
+      </div>
+    </div>
+  `;
+  container.appendChild(importBar);
+
+  const slotControllers = [];
   const natureOptions = NATURES_ES.map(n => `<option value="${n}">${n}</option>`).join('');
 
   for (let i = 0; i < 6; i++) {
@@ -474,10 +518,95 @@ export async function buildTeamFormInputs(catalogs) {
       </div>
     `;
     container.appendChild(slot);
-    setupSlotAutocomplete(i, catalogs);
+    slotControllers.push(setupSlotAutocomplete(i, catalogs));
   }
 
+  // Eventos de los paneles de Importación y Código Rental
+  const pastePanel = document.getElementById('showdown-paste-panel');
+  const rentalPanel = document.getElementById('rental-code-panel');
+  document.getElementById('toggle-paste-box-btn')?.addEventListener('click', () => {
+    pastePanel?.classList.toggle('hidden');
+  });
+  document.getElementById('toggle-rental-box-btn')?.addEventListener('click', () => {
+    rentalPanel?.classList.toggle('hidden');
+  });
+
+  const rentalInput = document.getElementById('reg-rental-code');
+  const silphLink = document.getElementById('silph-scope-link');
+  rentalInput?.addEventListener('input', () => {
+    const code = rentalInput.value.trim().toUpperCase();
+    rentalInput.value = code;
+    if (silphLink) {
+      silphLink.href = code
+        ? `https://silph-scope.com/rentals/${encodeURIComponent(code)}`
+        : 'https://silph-scope.com/rentals';
+    }
+  });
+
+  document.getElementById('apply-showdown-paste-btn')?.addEventListener('click', async () => {
+    const raw = document.getElementById('showdown-paste-textarea')?.value || '';
+    const statusEl = document.getElementById('paste-import-status');
+    const blocks = parseShowdownTeam(raw);
+
+    if (!blocks.length) {
+      if (statusEl) statusEl.textContent = 'No se detectó ningún Pokémon válido en el texto pegado.';
+      return;
+    }
+
+    if (statusEl) statusEl.textContent = `Importando ${Math.min(blocks.length, 6)} Pokémon y traduciendo datos...`;
+    const activeCatalogs = await getCatalogs(catalogs);
+
+    for (let i = 0; i < Math.min(blocks.length, 6); i++) {
+      await slotControllers[i].importFromShowdownBlock(blocks[i], activeCatalogs);
+    }
+
+    if (statusEl) statusEl.textContent = `¡Listo! Se rellenaron ${Math.min(blocks.length, 6)} Pokémon correctamente.`;
+  });
+
   getCatalogs(catalogs).catch(() => {});
+}
+
+function parseShowdownTeam(rawText) {
+  const blocks = rawText
+    .trim()
+    .split(/\n\s*\n/)
+    .map(b => b.trim())
+    .filter(Boolean);
+
+  return blocks.slice(0, 6).map(block => {
+    const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
+    const firstLine = lines[0] || '';
+    const [leftSide, itemPart] = firstLine.split('@').map(s => s.trim());
+
+    // Soporta "Apodo (Pokemon) (M/F)" o "Pokemon (M/F)" o "Vivillon-Marine"
+    let speciesRaw = leftSide.replace(/\s*\([MF]\)\s*$/i, '').trim();
+    const parenMatch = speciesRaw.match(/\(([^()]+)\)$/);
+    if (parenMatch) {
+      speciesRaw = parenMatch[1].trim();
+    }
+
+    let abilityRaw = '';
+    let natureRaw = '';
+    const movesRaw = [];
+
+    lines.slice(1).forEach(line => {
+      if (/^Ability:/i.test(line)) {
+        abilityRaw = line.replace(/^Ability:/i, '').trim();
+      } else if (/Nature$/i.test(line)) {
+        natureRaw = line.replace(/Nature$/i, '').trim().toLowerCase();
+      } else if (line.startsWith('-')) {
+        movesRaw.push(line.replace(/^-+\s*/, '').trim());
+      }
+    });
+
+    return {
+      species: speciesRaw,
+      item: itemPart || '',
+      ability: abilityRaw,
+      nature: natureRaw,
+      moves: movesRaw.slice(0, 4)
+    };
+  });
 }
 
 function closeAllDropdowns() {
@@ -489,18 +618,21 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
   const pokeList = document.getElementById(`poke-list-${slotIdx}`);
   const pokeIdHidden = document.getElementById(`poke-id-${slotIdx}`);
   const slotSprite = document.getElementById(`slot-sprite-${slotIdx}`);
+  const natureSelect = document.querySelector(`select[name="nature-${slotIdx}"]`);
   const abilitySelect = document.getElementById(`ability-select-${slotIdx}`);
   const moveInputs = [1, 2, 3, 4].map(m => document.querySelector(`input[name="move${m}-${slotIdx}"]`));
 
   let selectedPokemon = null;
   let selectedItem = null;
   let currentLegalMoves = [];
+  let currentAbilities = [];
 
   function resetPokemonSelection() {
     selectedPokemon = null;
     pokeIdHidden.value = '';
     slotSprite.src = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png';
     currentLegalMoves = [];
+    currentAbilities = [];
     abilitySelect.disabled = true;
     abilitySelect.innerHTML = '<option value="">Selecciona primero un Pokémon</option>';
     moveInputs.forEach(inp => {
@@ -530,9 +662,10 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
 
     const details = await fetchPokemonDetailsEs(pokeEntry.slug || pokeEntry.id);
     currentLegalMoves = details?.moves || [];
+    currentAbilities = details?.abilities || [];
 
     abilitySelect.disabled = false;
-    abilitySelect.innerHTML = (details?.abilities || [])
+    abilitySelect.innerHTML = currentAbilities
       .map(ab => `<option value="${ab.name}">${ab.name}${ab.isHidden ? ' (Oculta)' : ''}</option>`)
       .join('');
 
@@ -540,6 +673,8 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
       inp.disabled = false;
       inp.placeholder = `Elige ataque #${idx + 1}`;
     });
+
+    return details;
   }
 
   async function renderPokeDropdown(filterText = '') {
@@ -642,7 +777,7 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
 
     const q = filterText.trim().toLowerCase();
     const matches = q
-      ? itemsList.filter(it => it.label.toLowerCase().includes(q))
+      ? itemsList.filter(it => it.label.toLowerCase().includes(q) || it.slug.includes(q))
       : itemsList;
 
     itemList.innerHTML = '';
@@ -685,7 +820,7 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
         return;
       }
       const allItems = cachedCatalogs?.itemsList?.length ? cachedCatalogs.itemsList : getInstantItemsList();
-      const exact = allItems.find(it => it.label.toLowerCase() === val.toLowerCase());
+      const exact = allItems.find(it => it.label.toLowerCase() === val.toLowerCase() || it.slug.toLowerCase() === val.toLowerCase());
       if (exact) {
         applyItemSelection(exact);
       } else {
@@ -696,7 +831,7 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
   });
 
   // --- MOVIMIENTOS (4) ---
-  [1, 2, 3, 4].forEach(mNum => {
+  const moveControllers = [1, 2, 3, 4].map(mNum => {
     const moveInp = document.querySelector(`input[name="move${mNum}-${slotIdx}"]`);
     const moveList = document.getElementById(`move-list-${slotIdx}-${mNum}`);
     let selectedMove = null;
@@ -722,7 +857,11 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
 
       const q = filterText.trim().toLowerCase();
       const matches = q
-        ? currentLegalMoves.filter(mv => mv.label.toLowerCase().includes(q))
+        ? currentLegalMoves.filter(mv =>
+            mv.label.toLowerCase().includes(q) ||
+            (mv.enLabel && mv.enLabel.toLowerCase().includes(q)) ||
+            mv.slug.includes(q)
+          )
         : currentLegalMoves;
 
       if (!matches.length) {
@@ -765,7 +904,9 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
           moveInp.setCustomValidity('');
           return;
         }
-        const exact = currentLegalMoves.find(mv => mv.label.toLowerCase() === val.toLowerCase());
+        const exact = currentLegalMoves.find(
+          mv => mv.label.toLowerCase() === val.toLowerCase() || (mv.enLabel && mv.enLabel.toLowerCase() === val.toLowerCase())
+        );
         if (exact) {
           applyMoveSelection(exact);
         } else {
@@ -776,6 +917,8 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
         }
       }, 150);
     });
+
+    return { applyMoveSelection };
   });
 
   document.addEventListener('click', (e) => {
@@ -783,6 +926,65 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
       closeAllDropdowns();
     }
   });
+
+  // Función que rellena el slot automáticamente desde un bloque de Showdown
+  async function importFromShowdownBlock(block, activeCatalogs) {
+    const pokemonList = activeCatalogs?.pokemonList || [];
+    const itemsList = activeCatalogs?.itemsList || [];
+    const targetSlug = toSlug(block.species);
+
+    const pokeEntry = pokemonList.find(
+      p => p.slug === targetSlug ||
+           p.label.toLowerCase() === block.species.toLowerCase() ||
+           p.slug.startsWith(`${targetSlug}-`)
+    );
+    if (!pokeEntry) return;
+
+    await selectPokemon(pokeEntry);
+
+    // Naturaleza
+    if (block.nature && NATURE_EN_TO_ES[block.nature] && natureSelect) {
+      natureSelect.value = NATURE_EN_TO_ES[block.nature];
+    }
+
+    // Habilidad (soporta "CursedBody" o "Cursed Body" o en español)
+    if (block.ability && currentAbilities.length) {
+      const abSlug = toSlug(block.ability);
+      const matchedAb = currentAbilities.find(
+        ab => ab.slug === abSlug || ab.name.toLowerCase() === block.ability.toLowerCase()
+      );
+      if (matchedAb) {
+        abilitySelect.value = matchedAb.name;
+      }
+    }
+
+    // Objeto (traduce "Gengarite", "Passho Berry", "Focus Sash", etc.)
+    if (block.item) {
+      const resolvedItem = await resolveItemFromShowdownName(block.item, itemsList);
+      if (resolvedItem) {
+        applyItemSelection(resolvedItem);
+      }
+    } else {
+      itemInput.value = '';
+      resetItemSelection();
+    }
+
+    // Movimientos (traduce "Perish Song", "Electro Shot", "Parting Shot", etc.)
+    block.moves.forEach((mvText, idx) => {
+      if (idx >= 4) return;
+      const mvSlug = toSlug(mvText);
+      const matchedMove = currentLegalMoves.find(
+        mv => mv.slug === mvSlug ||
+              (mv.enLabel && mv.enLabel.toLowerCase() === mvText.toLowerCase()) ||
+              mv.label.toLowerCase() === mvText.toLowerCase()
+      );
+      if (matchedMove) {
+        moveControllers[idx].applyMoveSelection(matchedMove);
+      }
+    });
+  }
+
+  return { importFromShowdownBlock };
 }
 
 let confettiAnimId = null;

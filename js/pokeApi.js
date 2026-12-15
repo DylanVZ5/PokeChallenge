@@ -2,6 +2,8 @@ const BASE_URL = 'https://pokeapi.co/api/v2';
 
 const pokemonCache = new Map();
 const moveCache = new Map();
+const abilityEnToEsCache = new Map();
+const itemEnToEsCache = new Map();
 let catalogsPromise = null;
 
 export const NATURES_ES = [
@@ -11,6 +13,26 @@ export const NATURES_ES = [
   "Plácida (+Def / -Vel)", "Grosera (+DefEsp / -Vel)", "Audaz (+Atq / -Vel)",
   "Mansa (+AtqEsp / -Vel)"
 ];
+
+export const NATURE_EN_TO_ES = {
+  hardy: "Fuerte (Neutra)",
+  docile: "Fuerte (Neutra)",
+  serious: "Fuerte (Neutra)",
+  bashful: "Fuerte (Neutra)",
+  quirky: "Fuerte (Neutra)",
+  bold: "Osada (+Def / -Atq)",
+  timid: "Miedosa (+Vel / -Atq)",
+  calm: "Serena (+DefEsp / -Atq)",
+  modest: "Modesta (+AtqEsp / -Atq)",
+  adamant: "Firme (+Atq / -AtqEsp)",
+  jolly: "Alegre (+Vel / -AtqEsp)",
+  careful: "Cauta (+DefEsp / -AtqEsp)",
+  impish: "Agitada (+Def / -AtqEsp)",
+  relaxed: "Plácida (+Def / -Vel)",
+  sassy: "Grosera (+DefEsp / -Vel)",
+  brave: "Audaz (+Atq / -Vel)",
+  quiet: "Mansa (+AtqEsp / -Vel)"
+};
 
 export const TYPE_COLORS = {
   normal: '#94A3B8', fire: '#F97316', water: '#38BDF8', electric: '#FACC15',
@@ -34,14 +56,12 @@ export const DAMAGE_CLASS_INFO = {
   status: { label: 'Estado', symbol: '🛡️', color: '#94A3B8' }
 };
 
-// Sufijos cosméticos o no seleccionables en teambuilder que filtramos de las formas >10000
 const EXCLUDED_FORM_SUFFIXES = [
   '-gmax', '-totem', '-starter', '-busted', '-gulping', '-gorging',
   '-hangry', '-noice', '-crowned', '-eternamax', '-stellar',
   '-build', '-mode', '-cap', '-cosplay', '-phd', '-libre', '-belle', '-pop-star', '-rock-star'
 ];
 
-// Respaldo de ataques legales de crianza/evento que a veces PokéAPI omite en la especie base
 const EXTRA_LEGAL_MOVES = {
   'rillaboom': ['fake-out', 'leech-seed', 'hammer-arm', 'nature-power', 'strength', 'worry-seed'],
   'incineroar': ['fake-out', 'parting-shot', 'power-trip'],
@@ -94,6 +114,24 @@ const COMPETITIVE_ITEMS = [
   { label: "Botón Escape", slug: "eject-button" },
   { label: "Mochila Escape", slug: "eject-pack" },
   { label: "Tarjeta Roja", slug: "red-card" },
+  { label: "Baya Pasio", slug: "passho-berry" },
+  { label: "Baya Tamar", slug: "occa-berry" },
+  { label: "Baya Rimoya", slug: "rindo-berry" },
+  { label: "Baya Gualot", slug: "wacan-berry" },
+  { label: "Baya Rimoya", slug: "yache-berry" },
+  { label: "Baya Pomaro", slug: "chople-berry" },
+  { label: "Baya Kebia", slug: "kebia-berry" },
+  { label: "Baya Acardo", slug: "shuca-berry" },
+  { label: "Baya Kouba", slug: "coba-berry" },
+  { label: "Baya Payapa", slug: "payapa-berry" },
+  { label: "Baya Yecana", slug: "tanga-berry" },
+  { label: "Baya Alcho", slug: "charti-berry" },
+  { label: "Baya Drash", slug: "kasib-berry" },
+  { label: "Baya Anjiro", slug: "haban-berry" },
+  { label: "Baya Dillo", slug: "colbur-berry" },
+  { label: "Baya Baribá", slug: "babiri-berry" },
+  { label: "Baya Chilan", slug: "chilan-berry" },
+  { label: "Baya Hibis", slug: "roseli-berry" },
   { label: "Baya Aranja", slug: "oran-berry" },
   { label: "Baya Higog", slug: "figy-berry" },
   { label: "Baya Yapati", slug: "iapapa-berry" },
@@ -209,13 +247,11 @@ export async function loadInitialCatalogs() {
       const pokemonList = [];
 
       (pokeData.results || []).forEach((p) => {
-        // Extrae el ID numérico real desde la URL de PokéAPI (ej: .../pokemon/10186/)
         const match = p.url.match(/\/pokemon\/(\d+)\//);
         const id = match ? Number(match[1]) : 0;
         const slug = p.name;
 
         if (!id) return;
-        // Excluir megas (se activan en combate con megapiedra) y formas puramente cosméticas/gmax
         if (slug.includes('-mega') || EXCLUDED_FORM_SUFFIXES.some(sfx => slug.endsWith(sfx))) {
           return;
         }
@@ -263,6 +299,37 @@ export async function loadInitialCatalogs() {
   return catalogsPromise;
 }
 
+export async function resolveItemFromShowdownName(rawItemName, itemsList = []) {
+  if (!rawItemName) return null;
+  const clean = rawItemName.trim();
+  const slug = toSlug(clean);
+
+  // 1. Buscar en el catálogo ya cargado (por slug inglés o nombre español)
+  const found = itemsList.find(
+    it => it.slug === slug || it.label.toLowerCase() === clean.toLowerCase()
+  );
+  if (found) return found;
+
+  if (itemEnToEsCache.has(slug)) return itemEnToEsCache.get(slug);
+
+  // 2. Consultar directamente en PokéAPI por si es un objeto válido no listado arriba
+  try {
+    const res = await fetch(`${BASE_URL}/item/${slug}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const esName = data.names?.find(n => n.language.name === 'es')?.name || capitalize(clean);
+    const resolved = {
+      label: esName,
+      slug: data.name,
+      iconHtml: `<img class="ac-item-sprite" src="${getItemSprite(data.name)}" alt="">`
+    };
+    itemEnToEsCache.set(slug, resolved);
+    return resolved;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchPokemonDetailsEs(slugOrId) {
   const key = String(slugOrId).toLowerCase();
   if (pokemonCache.has(key)) return pokemonCache.get(key);
@@ -277,14 +344,14 @@ export async function fetchPokemonDetailsEs(slugOrId) {
         const abRes = await fetch(ab.ability.url);
         const abData = await abRes.json();
         const esName = abData.names.find(n => n.language.name === 'es')?.name || capitalize(ab.ability.name);
-        return { name: esName, isHidden: ab.is_hidden };
+        abilityEnToEsCache.set(ab.ability.name, esName);
+        return { name: esName, slug: ab.ability.name, isHidden: ab.is_hidden };
       } catch {
-        return { name: capitalize(ab.ability.name), isHidden: ab.is_hidden };
+        return { name: capitalize(ab.ability.name), slug: ab.ability.name, isHidden: ab.is_hidden };
       }
     })
   );
 
-  // Combinar movimientos de PokéAPI + movimientos huevo/especiales de respaldo
   const moveSlugsSet = new Set(data.moves.map(m => m.move.name));
   const extraSlugs = EXTRA_LEGAL_MOVES[data.name] || [];
   extraSlugs.forEach(s => moveSlugsSet.add(s));
@@ -299,6 +366,7 @@ export async function fetchPokemonDetailsEs(slugOrId) {
       return {
         slug: moveSlug,
         label: info.name,
+        enLabel: info.enName,
         type: info.type,
         damageClass: info.damageClass,
         iconHtml: `<span class="type-dot" style="background:${typeColor}" title="${typeEs}"></span>`,
@@ -318,23 +386,37 @@ export async function fetchPokemonDetailsEs(slugOrId) {
 }
 
 export async function fetchMoveInfoEs(moveSlug) {
-  if (!moveSlug) return { name: '-', type: 'normal', damageClass: 'status' };
+  if (!moveSlug) return { name: '-', enName: '-', type: 'normal', damageClass: 'status' };
   if (moveCache.has(moveSlug)) return moveCache.get(moveSlug);
 
   try {
     const res = await fetch(`${BASE_URL}/move/${moveSlug.toLowerCase()}`);
     const data = await res.json();
     const esName = data.names.find(n => n.language.name === 'es')?.name || capitalize(moveSlug.replace(/-/g, ' '));
+    const enName = data.names.find(n => n.language.name === 'en')?.name || capitalize(moveSlug.replace(/-/g, ' '));
     const info = {
       name: esName,
+      enName,
       type: data.type.name,
       damageClass: data.damage_class?.name || 'status'
     };
     moveCache.set(moveSlug, info);
     return info;
   } catch {
-    return { name: capitalize(moveSlug.replace(/-/g, ' ')), type: 'normal', damageClass: 'status' };
+    const fallback = capitalize(moveSlug.replace(/-/g, ' '));
+    return { name: fallback, enName: fallback, type: 'normal', damageClass: 'status' };
   }
+}
+
+export function toSlug(str) {
+  return String(str || '')
+    .trim()
+    // Separa camelCase como "CursedBody" -> "Cursed-Body" o "CompoundEyes" -> "Compound-Eyes"
+    .replace(/([a-z])([A-Z])/g, '$1-$2')
+    .toLowerCase()
+    .replace(/['’.:]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-');
 }
 
 function capitalize(str) {
