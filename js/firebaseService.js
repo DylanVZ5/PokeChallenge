@@ -76,7 +76,7 @@ export async function loginWithGoogle() {
   return result.user;
 }
 
-export async function loginUserWithEmail(email, password) {
+export async function loginWithEmail(email, password) {
   if (email.trim().toLowerCase() === ADMIN_EMAIL) {
     throw new Error("La cuenta de administrador solo puede usarse en admin.html.");
   }
@@ -84,7 +84,7 @@ export async function loginUserWithEmail(email, password) {
   return cred.user;
 }
 
-export async function registerUserWithEmail(username, email, password) {
+export async function registerWithEmail(username, email, password) {
   if (email.trim().toLowerCase() === ADMIN_EMAIL) {
     throw new Error("Este correo está reservado para administración.");
   }
