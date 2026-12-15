@@ -14,19 +14,20 @@ import {
 import {
   getFirestore, collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, query, orderBy, arrayUnion, where, getDocs, writeBatch
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
-
 // MANTÉN AQUÍ TU CONFIGURACIÓN ACTUAL DE FIREBASE:
+import { LOCAL_ENV } from './env.local.js';
+
 const firebaseConfig = {
-  apiKey: "AIzaSyCWsxnWyju4BQf953wzuJu2ucUGxYA8ksg",
-  authDomain: "pokechallenge-de93c.firebaseapp.com",
-  projectId: "pokechallenge-de93c",
-  storageBucket: "pokechallenge-de93c.firebasestorage.app",
-  messagingSenderId: "375598075843",
-  appId: "1:375598075843:web:6d6cce647d162901c67776",
-  measurementId: "G-7YL7MW9PEB"
+  apiKey: LOCAL_ENV.apiKey,
+  authDomain: LOCAL_ENV.authDomain,
+  projectId: LOCAL_ENV.projectId,
+  storageBucket: LOCAL_ENV.storageBucket,
+  messagingSenderId: LOCAL_ENV.messagingSenderId,
+  appId: LOCAL_ENV.appId,
+  measurementId: LOCAL_ENV.measurementId
 };
 
-export const ADMIN_EMAIL = "admin@pokechallenge.com";
+export const ADMIN_EMAIL = LOCAL_ENV.adminEmail.toLowerCase();
 
 // Instancia principal para jugadores (index.html)
 const app = initializeApp(firebaseConfig);
