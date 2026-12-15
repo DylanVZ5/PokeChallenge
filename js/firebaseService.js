@@ -25,17 +25,10 @@ import {
   writeBatch
 } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
-// --- AQUÍ VA EL BLOQUE DE RESPALDO ---
-let envConfig = null;
-try {
-  // 1. Intenta cargar tu archivo local (cuando pruebas en VS Code / localhost)
-  const localMod = await import('./env.local.js');
-  envConfig = localMod.LOCAL_ENV;
-} catch {
-  // 2. Si no existe (en GitHub Pages), carga el generado por GitHub Actions
-  const prodMod = await import('./env.prod.js');
-  envConfig = prodMod.LOCAL_ENV;
-}
+// Detecta si se ejecuta en local o en producción (GitHub Pages) sin provocar 404 en consola
+const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+const envMod = await import(isLocal ? './env.local.js' : './env.prod.js');
+const envConfig = envMod.LOCAL_ENV;
 
 const firebaseConfig = {
   apiKey: envConfig.apiKey,
@@ -48,7 +41,6 @@ const firebaseConfig = {
 };
 
 export const ADMIN_EMAIL = envConfig.adminEmail.toLowerCase();
-// ------------------------------------
 
 const app = initializeApp(firebaseConfig);
 const adminApp = initializeApp(firebaseConfig, "PokeChallengeAdminInstance");
@@ -71,79 +63,82 @@ export function watchAuthUser(callback) {
   });
 }
 
-export async function registerWithEmail(displayName, email, password) {
-  if (email.trim().toLowerCase() === ADMIN_EMAIL) {
-    throw { code: "auth/admin-email-restricted" };
-  }
-  const cred = await createUserWithEmailAndPassword(auth, email, password);
-  if (displayName) {
-    await updateProfile(cred.user, { displayName: displayName.trim() });
-  }
-  return cred;
-}
-
-export async function loginWithEmail(email, password) {
-  if (email.trim().toLowerCase() === ADMIN_EMAIL) {
-    throw { code: "auth/admin-email-restricted" };
-  }
-  return await signInWithEmailAndPassword(auth, email, password);
-}
-
 export async function loginWithGoogle() {
-  const cred = await signInWithPopup(auth, googleProvider);
-  if (cred.user?.email?.toLowerCase() === ADMIN_EMAIL) {
+  const provider = new GoogleAuthProvider();
+  const result = await signInWithPopup(auth, provider);
+  if (result.user.email?.toLowerCase() === ADMIN_EMAIL) {
     await signOut(auth);
-    throw { code: "auth/admin-email-restricted" };
+    throw new Error("La cuenta de administrador solo puede iniciar sesión en el Panel Admin.");
   }
-  return cred;
+  return result.user;
+}
+
+export async function loginUserWithEmail(email, password) {
+  if (email.trim().toLowerCase() === ADMIN_EMAIL) {
+    throw new Error("La cuenta de administrador solo puede usarse en admin.html.");
+  }
+  const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return cred.user;
+}
+
+export async function registerUserWithEmail(username, email, password) {
+  if (email.trim().toLowerCase() === ADMIN_EMAIL) {
+    throw new Error("Este correo está reservado para administración.");
+  }
+  const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  await updateProfile(cred.user, { displayName: username.trim() });
+  return cred.user;
 }
 
 export async function logoutUser() {
-  return await signOut(auth);
+  await signOut(auth);
 }
 
-// --- Autenticación Exclusiva de Administrador (admin.html) ---
-export function watchAdminUser(callback) {
-  return onAuthStateChanged(adminAuth, (user) => {
-    if (user && user.email?.toLowerCase() === ADMIN_EMAIL) {
-      callback(user);
-    } else {
+// --- Autenticación Exclusiva Administrador (admin.html) ---
+export function watchAdminAuth(callback) {
+  return onAuthStateChanged(adminAuth, async (user) => {
+    if (user && user.email?.toLowerCase() !== ADMIN_EMAIL) {
+      await signOut(adminAuth);
       callback(null);
+      return;
     }
+    callback(user);
   });
 }
 
 export async function loginAdmin(email, password) {
   if (email.trim().toLowerCase() !== ADMIN_EMAIL) {
-    throw { code: "auth/not-admin-account" };
+    throw new Error("Acceso denegado: correo no autorizado como administrador.");
   }
-  return await signInWithEmailAndPassword(adminAuth, email.trim(), password);
+  const cred = await signInWithEmailAndPassword(adminAuth, email.trim(), password);
+  return cred.user;
 }
 
 export async function logoutAdmin() {
-  return await signOut(adminAuth);
+  await signOut(adminAuth);
 }
 
-// --- Torneos en Firestore ---
-export function subscribeToTournaments(onUpdateCallback) {
-  const q = query(collection(db, "tournaments"), orderBy("createdAt", "desc"));
+// --- Sanitizador para Firestore (Evita error "Nested arrays are not supported") ---
+function sanitizeForFirestore(obj) {
+  return JSON.parse(JSON.stringify(obj, (key, value) => {
+    if (Array.isArray(value)) {
+      return value.map(item => Array.isArray(item) ? { items: item } : item);
+    }
+    return value;
+  }));
+}
+
+// --- Gestión de Torneos en Tiempo Real ---
+export function subscribeToTournaments(callback) {
+  const q = query(collection(db, "tournaments"));
   return onSnapshot(q, (snapshot) => {
     const list = [];
     snapshot.forEach((docSnap) => {
       list.push({ id: docSnap.id, ...docSnap.data() });
     });
-    onUpdateCallback(list);
+    list.sort((a, b) => (a.startTimestamp || 0) - (b.startTimestamp || 0));
+    callback(list);
   });
-}
-
-function sanitizeForFirestore(obj) {
-  return JSON.parse(JSON.stringify(obj, (key, value) => {
-    if (Array.isArray(value)) {
-      // Si un elemento dentro de un array es otro array, lo convierte en objeto seguro
-      return value.map(item => Array.isArray(item) ? { items: item } : item);
-    }
-    return value;
-  }));
 }
 
 export async function createTournamentInDb(tournamentObj) {
@@ -160,43 +155,42 @@ export async function updateTournamentInDb(tournamentId, partialUpdates) {
 }
 
 export async function deleteTournamentInDb(tournamentId) {
+  await deleteTicketsByTournament(tournamentId);
   const ref = doc(db, "tournaments", tournamentId);
   await deleteDoc(ref);
 }
 
-// --- Tickets y Chat en Vivo ---
-export function subscribeToTickets(onUpdateCallback) {
-  const q = query(collection(db, "tickets"), orderBy("updatedAt", "desc"));
+// --- Sistema de Reclamos y Chat en Vivo ---
+export function subscribeToTickets(callback) {
+  const q = query(collection(db, "tickets"));
   return onSnapshot(q, (snapshot) => {
     const list = [];
     snapshot.forEach((docSnap) => {
       list.push({ id: docSnap.id, ...docSnap.data() });
     });
-    onUpdateCallback(list);
+    list.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+    callback(list);
   });
 }
 
-export async function createSupportTicket(ticketObj) {
-  const ref = doc(db, "tickets", ticketObj.id);
+export async function createSupportTicket(ticketData) {
+  const id = `ticket-${Date.now()}`;
+  const ref = doc(db, "tickets", id);
   await setDoc(ref, {
-    ...ticketObj,
+    id,
+    ...ticketData,
     status: "open",
     hiddenByAdmin: false,
     createdAt: Date.now(),
     updatedAt: Date.now()
   });
+  return id;
 }
 
-export async function sendTicketMessage(ticketId, senderRole, senderName, text) {
+export async function appendTicketMessage(ticketId, currentMessages, newMessage) {
   const ref = doc(db, "tickets", ticketId);
   await updateDoc(ref, {
-    messages: arrayUnion({
-      id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      senderRole,
-      senderName,
-      text,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    }),
+    messages: [...(currentMessages || []), newMessage],
     updatedAt: Date.now()
   });
 }
