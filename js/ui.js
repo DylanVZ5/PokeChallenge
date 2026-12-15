@@ -1,6 +1,13 @@
-import { getAvatarUrl, SHOWDOWN_AVATARS, formatLocalTournamentDate } from './mockData.js';
-import { getPokemonSprite, getItemSprite, fetchPokemonDetailsEs, NATURES_ES, TYPE_COLORS, DAMAGE_CLASS_INFO } from './pokeApi.js';
-import { attachVisualAutocomplete } from './customSelect.js';
+import { SHOWDOWN_AVATARS, getAvatarUrl, formatLocalTournamentDate } from './mockData.js';
+import { fetchPokemonDetailsEs} from './pokeApi.js';
+
+const NATURES_ES = [
+  "Fuerte (Neutra)", "Osada (+Def, -Atk)", "Modesta (+SpA, -Atk)", "Serena (+SpD, -Atk)", "Miedosa (+Spe, -Atk)",
+  "Huraña (+Atk, -Def)", "Dócil (Neutra)", "Afable (+SpA, -Def)", "Amable (+SpD, -Def)", "Activa (+Spe, -Def)",
+  "Firme (+Atk, -SpA)", "Agitada (+Def, -SpA)", "Tímida (Neutra)", "Cauta (+SpD, -SpA)", "Alegre (+Spe, -SpA)",
+  "Pícara (+Atk, -SpD)", "Floja (+Def, -SpD)", "Alocada (+SpA, -SpD)", "Rara (Neutra)", "Ingenua (+Spe, -SpD)",
+  "Audaz (+Atk, -Spe)", "Plácida (+Def, -Spe)", "Mansa (+SpA, -Spe)", "Grosera (+SpD, -Spe)", "Seria (Neutra)"
+];
 
 export function renderTournamentsList(tournaments, onSelectTournament) {
   const grid = document.getElementById('tournaments-grid');
@@ -19,16 +26,16 @@ export function renderTournamentsList(tournaments, onSelectTournament) {
     const card = document.createElement('div');
     card.className = 'tournament-card';
     card.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; margin-bottom:1rem;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 1rem;">
         <span class="badge ${badgeClass}">${badgeText}</span>
-        <span class="subtitle" style="font-size:0.82rem;">${formatLocalTournamentDate(t.startTimestamp)}</span>
+        <span class="subtitle" style="font-size: 0.82rem;">${formatLocalTournamentDate(t.startTimestamp)}</span>
       </div>
-      <h3 style="margin: 0 0 0.4rem 0; font-size: 1.25rem;">${t.title}</h3>
-      <p class="subtitle" style="font-size: 0.9rem; margin: 0 0 1.1rem 0;">${t.description}</p>
+      <h3 style="margin: 0 0 0.35rem 0; font-size: 1.25rem;">${t.title}</h3>
+      <p class="subtitle" style="font-size: 0.9rem; margin: 0 0 1.15rem 0;">${t.description}</p>
       ${isFinished ? `<div style="font-size: 0.82rem; color: var(--accent-primary); margin-bottom: 0.85rem;">Campeón: <strong>${t.champion.user}</strong></div>` : ''}
       <div style="border-top: 1px solid var(--border-subtle); padding-top: 0.9rem; display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;">
-        <span style="border: 1px solid var(--border-subtle); border-radius: 6px; padding: 0.25rem 0.6rem; font-size: 0.78rem; color: var(--text-muted);">${t.format}</span>
-        <span style="color: var(--accent-primary); font-weight: 600; font-size: 0.85rem;">${(t.participants || []).length} Inscritos →</span>
+        <span style="border: 1px solid var(--border-subtle); border-radius: 6px; padding: 0.25rem 0.65rem; font-size: 0.78rem; color: var(--text-muted);">${t.format}</span>
+        <span style="color: var(--accent-primary); font-weight: 600; font-size: 0.86rem;">${(t.participants || []).length} Inscritos →</span>
       </div>
     `;
     card.onclick = () => onSelectTournament(t.id);
@@ -41,28 +48,26 @@ export function renderRegisteredPlayers(participants, onSelectTeam) {
   if (!grid) return;
   grid.innerHTML = '';
 
-  if (participants.length === 0) {
+  if (!participants || participants.length === 0) {
     grid.innerHTML = '<p class="subtitle">Aún no hay entrenadores registrados en este torneo.</p>';
     return;
   }
 
-  participants.forEach((player, index) => {
+  participants.forEach((player, idx) => {
     const card = document.createElement('div');
     card.className = 'registered-card';
     card.innerHTML = `
-      <div class="reg-card-left">
-        <span class="seed-tag">#${index + 1}</span>
+      <div class="reg-player-left">
+        <span class="seed-num">#${idx + 1}</span>
         <img class="trainer-avatar-sm" src="${getAvatarUrl(player.avatar)}" alt="${player.user}">
         <div>
-          <div class="reg-player-name">${player.user}</div>
-          <div class="reg-player-ign">IGN: ${player.ign}</div>
+          <div class="player-name">${player.user}</div>
+          <div class="player-ign">IGN: ${player.ign}</div>
         </div>
       </div>
-      <div class="reg-card-right">
-        <span class="status-pill ${player.checkedIn ? 'ready' : ''}">
-          ${player.checkedIn ? 'Listo' : 'Inscrito'}
-        </span>
-        <button class="team-circle-btn" title="Inspeccionar equipo">◉</button>
+      <div class="reg-player-right">
+        <span class="checkin-dot ${player.checkedIn ? 'checked' : ''}">${player.checkedIn ? 'Listo' : 'Pendiente'}</span>
+        <button class="team-circle-btn" title="Ver equipo de ${player.user}">◉</button>
       </div>
     `;
     card.querySelector('.team-circle-btn').onclick = () => onSelectTeam(player);
@@ -70,8 +75,15 @@ export function renderRegisteredPlayers(participants, onSelectTeam) {
   });
 }
 
-export function renderBracket(rounds, isAdmin, tournamentStatus, onInspectTeam, onAdvanceWinner, onSwapRound1, champion = null) {
+export function renderBracket(rounds, isAdmin, status, onSelectTeam, onDeclareWinner, onSwapSlots, champion = null) {
+  const section = document.getElementById('bracket-section');
   const container = document.getElementById('bracket-container');
+
+  if (!isAdmin && status === 'open') {
+    if (section) section.classList.add('hidden');
+    return;
+  }
+  if (section) section.classList.remove('hidden');
   if (!container) return;
   container.innerHTML = '';
 
@@ -80,409 +92,554 @@ export function renderBracket(rounds, isAdmin, tournamentStatus, onInspectTeam, 
     return;
   }
 
-  rounds.forEach((round, roundIdx) => {
-    const col = document.createElement('div');
-    col.className = 'bracket-round';
-    col.innerHTML = `<div class="round-title">${round.name}</div>`;
+  const normalizedRounds = rounds.map(r => Array.isArray(r) ? r : (r.items || r.matches || []));
+  const totalRound1Slots = (normalizedRounds[0]?.length || 0) * 2;
 
-    round.matches.forEach((match, matchIdx) => {
+  normalizedRounds.forEach((matches, roundIdx) => {
+    const isLastRound = roundIdx === normalizedRounds.length - 1;
+    const col = document.createElement('div');
+    col.className = `round-column ${isLastRound ? 'final-round' : ''}`;
+
+    const header = document.createElement('div');
+    header.className = 'round-title';
+    if (isLastRound) header.textContent = 'Gran Final';
+    else if (roundIdx === normalizedRounds.length - 2 && normalizedRounds.length > 2) header.textContent = 'Semifinales';
+    else header.textContent = `Ronda ${roundIdx + 1}`;
+    col.appendChild(header);
+
+    const matchesList = document.createElement('div');
+    matchesList.className = 'round-matches';
+
+    matches.forEach((match, matchIdx) => {
+      const matchWrapper = document.createElement('div');
+      matchWrapper.className = 'match-node-wrapper';
+
       const card = document.createElement('div');
       card.className = 'match-card';
 
-      [match.p1, match.p2].forEach((player, slotIdx) => {
+      const isByeMatch = roundIdx === 0 && ((match.p1 && !match.p2) || (!match.p1 && match.p2));
+
+      [match.p1, match.p2].forEach((player, slotOffset) => {
+        const flatIdx = matchIdx * 2 + slotOffset;
         const slot = document.createElement('div');
         const isWinner = match.winner && player && match.winner.id === player.id;
-        slot.className = `match-slot ${isWinner ? 'winner' : ''}`;
+        slot.className = `player-slot ${isWinner ? 'winner' : ''} ${!player ? 'empty-slot' : ''}`;
 
         if (!player) {
-          slot.innerHTML = `<span class="subtitle" style="font-size:0.8rem;">Por definir</span>`;
+          slot.innerHTML = `<span class="slot-placeholder">${isByeMatch ? 'Pase directo (BYE)' : 'Por definir'}</span>`;
+          if (isAdmin && roundIdx === 0 && onSwapSlots) {
+            const moveBox = document.createElement('div');
+            moveBox.className = 'slot-actions';
+            if (flatIdx > 0) {
+              const upBtn = document.createElement('button');
+              upBtn.className = 'btn btn-outline btn-sm';
+              upBtn.textContent = '↑';
+              upBtn.title = 'Subir posición';
+              upBtn.onclick = () => onSwapSlots(flatIdx, flatIdx - 1);
+              moveBox.appendChild(upBtn);
+            }
+            if (flatIdx < totalRound1Slots - 1) {
+              const downBtn = document.createElement('button');
+              downBtn.className = 'btn btn-outline btn-sm';
+              downBtn.textContent = '↓';
+              downBtn.title = 'Bajar posición';
+              downBtn.onclick = () => onSwapSlots(flatIdx, flatIdx + 1);
+              moveBox.appendChild(downBtn);
+            }
+            slot.appendChild(moveBox);
+          }
         } else {
-          const left = document.createElement('div');
-          left.className = 'slot-player';
-          left.innerHTML = `
-            <img src="${getAvatarUrl(player.avatar)}" class="avatar-xs" alt="${player.user}">
+          const info = document.createElement('div');
+          info.className = 'player-info';
+
+          const avatarImg = document.createElement('img');
+          avatarImg.className = 'trainer-avatar-sm';
+          avatarImg.src = getAvatarUrl(player.avatar);
+          avatarImg.alt = player.user;
+
+          const nameBlock = document.createElement('div');
+          nameBlock.className = 'player-name-block';
+          nameBlock.innerHTML = `
             <span class="player-name">${player.user}</span>
+            ${isByeMatch ? '<span class="bye-tag">Avance automático</span>' : ''}
             ${isWinner ? '<span class="winner-pill">Ganador</span>' : ''}
           `;
 
+          const circleBtn = document.createElement('button');
+          circleBtn.className = 'team-circle-btn';
+          circleBtn.title = 'Ver equipo Pokémon';
+          circleBtn.textContent = '◉';
+          circleBtn.onclick = () => onSelectTeam(player);
+
+          info.append(avatarImg, nameBlock);
           const actions = document.createElement('div');
           actions.className = 'slot-actions';
+          actions.appendChild(circleBtn);
 
-          const btnTeam = document.createElement('button');
-          btnTeam.className = 'btn-team-icon';
-          btnTeam.title = 'Ver equipo Pokémon';
-          btnTeam.onclick = () => onInspectTeam(player);
-          actions.appendChild(btnTeam);
-
-          if (isAdmin && roundIdx === 0 && tournamentStatus === 'open' && onSwapRound1) {
-            const globalSlotIdx = matchIdx * 2 + slotIdx;
-            if (globalSlotIdx > 0) {
-              const btnUp = document.createElement('button');
-              btnUp.className = 'btn btn-outline btn-xs';
-              btnUp.textContent = '↑';
-              btnUp.onclick = () => onSwapRound1(globalSlotIdx, globalSlotIdx - 1);
-              actions.appendChild(btnUp);
+          if (isAdmin && roundIdx === 0 && onSwapSlots) {
+            if (flatIdx > 0) {
+              const upBtn = document.createElement('button');
+              upBtn.className = 'btn btn-outline btn-sm';
+              upBtn.textContent = '↑';
+              upBtn.title = 'Subir posición';
+              upBtn.onclick = () => onSwapSlots(flatIdx, flatIdx - 1);
+              actions.appendChild(upBtn);
             }
-            if (globalSlotIdx < round.matches.length * 2 - 1) {
-              const btnDown = document.createElement('button');
-              btnDown.className = 'btn btn-outline btn-xs';
-              btnDown.textContent = '↓';
-              btnDown.onclick = () => onSwapRound1(globalSlotIdx, globalSlotIdx + 1);
-              actions.appendChild(btnDown);
+            if (flatIdx < totalRound1Slots - 1) {
+              const downBtn = document.createElement('button');
+              downBtn.className = 'btn btn-outline btn-sm';
+              downBtn.textContent = '↓';
+              downBtn.title = 'Bajar posición';
+              downBtn.onclick = () => onSwapSlots(flatIdx, flatIdx + 1);
+              actions.appendChild(downBtn);
             }
           }
 
-          if (isAdmin && tournamentStatus === 'active' && match.p1 && match.p2 && !match.winner && onAdvanceWinner) {
-            const btnAdv = document.createElement('button');
-            btnAdv.className = 'btn btn-outline btn-xs';
-            btnAdv.textContent = 'Avanzar';
-            btnAdv.onclick = () => onAdvanceWinner(roundIdx, matchIdx, player);
-            actions.appendChild(btnAdv);
+          if (isAdmin && status === 'active' && match.p1 && match.p2 && onDeclareWinner) {
+            const winBtn = document.createElement('button');
+            winBtn.className = 'win-btn';
+            winBtn.textContent = isWinner ? 'Ganador' : 'Avanzar';
+            winBtn.onclick = () => onDeclareWinner(roundIdx, matchIdx, player);
+            actions.appendChild(winBtn);
           }
 
-          slot.append(left, actions);
+          slot.append(info, actions);
         }
         card.appendChild(slot);
       });
 
-      col.appendChild(card);
+      matchWrapper.appendChild(card);
+
+      if (!isLastRound) {
+        const connector = document.createElement('div');
+        connector.className = `bracket-connector ${matchIdx % 2 === 0 ? 'top-branch' : 'bottom-branch'}`;
+        matchWrapper.appendChild(connector);
+      }
+
+      matchesList.appendChild(matchWrapper);
     });
 
+    col.appendChild(matchesList);
     container.appendChild(col);
   });
 
-  // Columna final a la derecha con el Ganador / Campeón del torneo
-  const finalRound = rounds[rounds.length - 1];
-  const finalWinner = champion || finalRound?.matches?.[0]?.winner || null;
+  // Columna final a la derecha con el Ganador
+  const finalRoundMatches = normalizedRounds[normalizedRounds.length - 1] || [];
+  const finalWinner = champion || finalRoundMatches[0]?.winner || null;
 
   if (finalWinner) {
     const champCol = document.createElement('div');
-    champCol.className = 'bracket-round';
-    champCol.innerHTML = `<div class="round-title" style="color: var(--accent-primary);">GANADOR</div>`;
+    champCol.className = 'round-column final-round';
+
+    const champHeader = document.createElement('div');
+    champHeader.className = 'round-title';
+    champHeader.style.color = 'var(--accent-primary)';
+    champHeader.textContent = 'GANADOR';
+    champCol.appendChild(champHeader);
+
+    const champList = document.createElement('div');
+    champList.className = 'round-matches';
 
     const champCard = document.createElement('div');
     champCard.className = 'match-card champion-bracket-card';
     champCard.innerHTML = `
-      <div class="match-slot winner" style="padding: 0.75rem;">
-        <div class="slot-player">
-          <img src="${getAvatarUrl(finalWinner.avatar)}" class="avatar-xs" alt="${finalWinner.user}">
-          <div>
-            <div class="player-name" style="font-weight: 700;">${finalWinner.user}</div>
+      <div class="player-slot winner">
+        <div class="player-info">
+          <img class="trainer-avatar-sm" src="${getAvatarUrl(finalWinner.avatar)}" alt="${finalWinner.user}">
+          <div class="player-name-block">
+            <span class="player-name">${finalWinner.user}</span>
             <span class="winner-pill">Ganador</span>
           </div>
         </div>
-        <button class="btn-team-icon" title="Ver equipo ganador"></button>
+        <div class="slot-actions">
+          <button class="team-circle-btn" title="Ver equipo ganador">◉</button>
+        </div>
       </div>
     `;
-    champCard.querySelector('.btn-team-icon').onclick = () => onInspectTeam(finalWinner);
-    champCol.appendChild(champCard);
+    champCard.querySelector('.team-circle-btn').onclick = () => onSelectTeam(finalWinner);
+
+    champList.appendChild(champCard);
+    champCol.appendChild(champList);
     container.appendChild(champCol);
   }
 }
 
-export function openTeamModal(player) {
-  document.getElementById('modal-player-name').textContent = player.user;
-  document.getElementById('modal-game-nick').textContent = `Nick en Pokémon Champions: ${player.ign}`;
-  document.getElementById('modal-player-avatar').src = getAvatarUrl(player.avatar);
+export function renderAdminPanels(t, onRestorePlayer, onDqPlayer, onForceCheckin) {
+  const activeContainer = document.getElementById('admin-active-players');
+  const elimContainer = document.getElementById('admin-eliminated-players');
+  const logEl = document.getElementById('audit-log-list');
+  const logBadge = document.getElementById('logs-count-badge');
 
-  const grid = document.getElementById('modal-team-grid');
-  grid.innerHTML = '';
-
-  player.team.forEach(poke => {
-    const itemIcon = poke.itemSlug
-      ? `<img class="item-sprite" src="${getItemSprite(poke.itemSlug)}" alt="${poke.item}">`
-      : '';
-
-    const movesHtml = (poke.moves || []).map(m => {
-      const color = TYPE_COLORS[m.type] || '#94A3B8';
-      const cls = DAMAGE_CLASS_INFO[m.damageClass] || DAMAGE_CLASS_INFO.status;
-      return `
-        <li class="move-pill" style="border-left: 4px solid ${color};">
-          <span>${m.name}</span>
-          <span class="move-class-tag" title="${cls.label}">${cls.label}</span>
-        </li>`;
-    }).join('');
-
-    const card = document.createElement('div');
-    card.className = 'poke-card';
-    card.innerHTML = `
-      <div class="poke-card-header">
-        <img class="poke-sprite" src="${getPokemonSprite(poke.spriteId)}" alt="${poke.pokemon}">
-        <div>
-          <strong>${poke.pokemon}</strong>
-          <div class="poke-meta item-row">${itemIcon} <span>${poke.item || 'Sin objeto'}</span></div>
-        </div>
-      </div>
-      <div class="poke-meta">
-        <div><strong>Habilidad:</strong> ${poke.ability}</div>
-        <div><strong>Naturaleza:</strong> ${poke.nature}</div>
-      </div>
-      <ul class="poke-moves">${movesHtml}</ul>
-    `;
-    grid.appendChild(card);
-  });
-
-  document.getElementById('team-modal').classList.remove('hidden');
-}
-
-export function buildTeamFormInputs(catalogs) {
-  const avatarSelect = document.getElementById('reg-avatar');
-  const avatarPreview = document.getElementById('preview-avatar');
-  avatarSelect.innerHTML = SHOWDOWN_AVATARS.map(a => `<option value="${a.id}">${a.name}</option>`).join('');
-  avatarSelect.addEventListener('change', (e) => {
-    avatarPreview.src = getAvatarUrl(e.target.value);
-  });
-
-  const natureOptions = NATURES_ES.map(n => `<option value="${n}">${n}</option>`).join('');
-  const container = document.getElementById('team-builder-inputs');
-  container.innerHTML = '';
-
-  for (let i = 0; i < 6; i++) {
-    let availableMoves = [];
-
-    const box = document.createElement('div');
-    box.className = 'slot-box';
-    box.innerHTML = `
-      <div class="slot-visual-header">
-        <img id="preview-poke-${i}" class="poke-sprite-sm" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/0.png" alt="">
-        <img id="preview-item-${i}" class="item-sprite-sm hidden" src="" alt="">
-        <strong>Pokémon #${i + 1}</strong>
-      </div>
-
-      <label style="font-size:0.75rem; color:var(--text-muted);">Especie</label>
-      <input type="text" name="poke-${i}" required autocomplete="off">
-      <input type="hidden" name="poke-id-${i}" id="poke-id-${i}">
-
-      <label style="font-size:0.75rem; color:var(--text-muted);">Objeto</label>
-      <input type="text" name="item-${i}" autocomplete="off">
-      <input type="hidden" name="item-slug-${i}" id="item-slug-${i}">
-
-      <label style="font-size:0.75rem; color:var(--text-muted);">Naturaleza</label>
-      <select name="nature-${i}">${natureOptions}</select>
-
-      <label style="font-size:0.75rem; color:var(--text-muted);">Habilidad</label>
-      <select name="ability-${i}" id="ability-${i}" disabled required>
-        <option value=""></option>
-      </select>
-
-      <label style="font-size:0.75rem; color:var(--text-muted);">Movimientos (4)</label>
-      <div class="moves-inputs-stack">
-        <input type="text" name="move1-${i}" disabled required autocomplete="off">
-        <input type="text" name="move2-${i}" disabled required autocomplete="off">
-        <input type="text" name="move3-${i}" disabled required autocomplete="off">
-        <input type="text" name="move4-${i}" disabled required autocomplete="off">
-      </div>
-    `;
-
-    const pokeInput = box.querySelector(`[name="poke-${i}"]`);
-    const itemInput = box.querySelector(`[name="item-${i}"]`);
-    const moveInputs = Array.from(box.querySelectorAll(`[name^="move"]`));
-
-    attachVisualAutocomplete(
-      pokeInput,
-      () => {
-        const chosenPokes = Array.from(document.querySelectorAll('[name^="poke-"]:not([type="hidden"])'))
-          .filter(inp => inp !== pokeInput)
-          .map(inp => inp.value.trim().toLowerCase());
-        return catalogs.pokemonList.filter(p => !chosenPokes.includes(p.label.toLowerCase()));
-      },
-      async (selectedPoke) => {
-        document.getElementById(`preview-poke-${i}`).src = getPokemonSprite(selectedPoke.id);
-        document.getElementById(`poke-id-${i}`).value = selectedPoke.id;
-
-        const abilitySelect = document.getElementById(`ability-${i}`);
-        abilitySelect.innerHTML = '<option value="">Cargando...</option>';
-        abilitySelect.disabled = true;
-        moveInputs.forEach(inp => {
-          inp.disabled = true;
-          inp.value = '';
-          delete inp.dataset.slug;
-          inp.style.borderLeft = '';
-        });
-
-        const details = await fetchPokemonDetailsEs(selectedPoke.slug);
-        availableMoves = details.moves;
-
-        abilitySelect.innerHTML = details.abilities
-          .map(ab => `<option value="${ab.name}">${ab.name}${ab.isHidden ? ' (Oculta)' : ''}</option>`)
-          .join('');
-        abilitySelect.disabled = false;
-
-        moveInputs.forEach(inp => {
-          inp.disabled = false;
-        });
-      }
-    );
-
-    attachVisualAutocomplete(
-      itemInput,
-      () => {
-        const chosenItems = Array.from(document.querySelectorAll('[name^="item-"]:not([type="hidden"])'))
-          .filter(inp => inp !== itemInput)
-          .map(inp => inp.value.trim().toLowerCase());
-        return catalogs.itemsList.filter(it => !chosenItems.includes(it.label.toLowerCase()));
-      },
-      (selectedItem) => {
-        const itemImg = document.getElementById(`preview-item-${i}`);
-        itemImg.src = getItemSprite(selectedItem.slug);
-        itemImg.classList.remove('hidden');
-        document.getElementById(`item-slug-${i}`).value = selectedItem.slug;
-      }
-    );
-
-    moveInputs.forEach(mInput => {
-      attachVisualAutocomplete(
-        mInput,
-        () => {
-          const selectedInOtherSlots = moveInputs
-            .filter(other => other !== mInput)
-            .map(other => other.value.trim().toLowerCase())
-            .filter(Boolean);
-
-          return availableMoves.filter(m => !selectedInOtherSlots.includes(m.label.toLowerCase()));
-        },
-        (selectedMove) => {
-          mInput.dataset.slug = selectedMove.slug;
-          mInput.dataset.type = selectedMove.type;
-          mInput.dataset.damageClass = selectedMove.damageClass;
-          mInput.style.borderLeft = `4px solid ${TYPE_COLORS[selectedMove.type] || '#38BDF8'}`;
-        }
-      );
-    });
-
-    container.appendChild(box);
-  }
-}
-
-export function renderAdminPanels(tournament, onReinstatePlayer, onDisqualifyPlayer, onManualCheckin) {
-  const activeList = document.getElementById('admin-active-players-list');
-  const elimList = document.getElementById('eliminated-list');
-  const logList = document.getElementById('audit-log-list');
-  if (!elimList || !logList) return;
-
-  // Jugadores activos
-  if (activeList) {
-    const activePlayers = tournament.participants || [];
-    if (activePlayers.length === 0) {
-      activeList.innerHTML = '<span class="subtitle">Sin participantes activos.</span>';
+  if (activeContainer) {
+    const participants = t?.participants || [];
+    if (participants.length === 0) {
+      activeContainer.innerHTML = '<span class="subtitle">Sin participantes activos.</span>';
     } else {
-      activeList.innerHTML = '';
-      activePlayers.forEach(p => {
+      activeContainer.innerHTML = '';
+      participants.forEach(p => {
         const row = document.createElement('div');
-        row.className = 'eliminated-row';
+        row.className = 'admin-item';
         row.innerHTML = `
-          <div>
-            <strong>${p.user}</strong>
-            <span class="subtitle">(${p.checkedIn ? 'Check-in OK' : 'Pendiente'})</span>
+          <div style="display:flex; align-items:center; gap:0.6rem;">
+            <img class="trainer-avatar-sm" src="${getAvatarUrl(p.avatar)}" alt="${p.user}">
+            <div>
+              <strong>${p.user}</strong>
+              <span class="subtitle" style="display:block; font-size:0.78rem;">IGN: ${p.ign} • ${p.checkedIn ? 'Check-in OK' : 'Sin Check-in'}</span>
+            </div>
           </div>
           <div style="display:flex; gap:0.4rem;">
-            ${!p.checkedIn ? `<button class="btn btn-outline btn-sm btn-check">Check-in</button>` : ''}
-            <button class="btn btn-danger btn-sm btn-dq">DQ</button>
+            ${!p.checkedIn ? '<button class="btn btn-outline btn-sm btn-force-ci">Check-in</button>' : ''}
+            <button class="btn btn-danger btn-sm btn-dq-player">DQ</button>
           </div>
         `;
-        const checkBtn = row.querySelector('.btn-check');
-        if (checkBtn) checkBtn.onclick = () => onManualCheckin(p.id);
-        row.querySelector('.btn-dq').onclick = () => onDisqualifyPlayer(p.id);
-        activeList.appendChild(row);
+        row.querySelector('.btn-force-ci')?.addEventListener('click', () => onForceCheckin(p.id));
+        row.querySelector('.btn-dq-player')?.addEventListener('click', () => onDqPlayer(p.id));
+        activeContainer.appendChild(row);
       });
     }
   }
 
-  // Jugadores eliminados
-  const eliminated = tournament.eliminated || [];
-  if (eliminated.length === 0) {
-    elimList.innerHTML = '<span class="subtitle">No hay jugadores eliminados.</span>';
-  } else {
-    elimList.innerHTML = '';
-    eliminated.forEach(p => {
-      const row = document.createElement('div');
-      row.className = 'eliminated-row';
-      row.innerHTML = `
-        <div>
-          <strong>${p.user}</strong> <span class="subtitle">(${p.reason || 'Sin Check-in'})</span>
-        </div>
-      `;
-      const btn = document.createElement('button');
-      btn.className = 'btn btn-outline btn-sm';
-      btn.textContent = 'Reintegrar';
-      btn.onclick = () => onReinstatePlayer(p.id);
-      row.appendChild(btn);
-      elimList.appendChild(row);
-    });
+  if (elimContainer) {
+    const eliminated = t?.eliminated || [];
+    if (eliminated.length === 0) {
+      elimContainer.innerHTML = '<span class="subtitle">No hay jugadores eliminados.</span>';
+    } else {
+      elimContainer.innerHTML = '';
+      eliminated.forEach(p => {
+        const row = document.createElement('div');
+        row.className = 'admin-item';
+        row.innerHTML = `
+          <div style="display:flex; align-items:center; gap:0.6rem;">
+            <img class="trainer-avatar-sm" src="${getAvatarUrl(p.avatar)}" alt="${p.user}">
+            <div>
+              <strong>${p.user}</strong>
+              <span class="subtitle" style="display:block; font-size:0.78rem;">${p.reason || 'Eliminado'}</span>
+            </div>
+          </div>
+          <button class="btn btn-outline btn-sm btn-restore-player">Reintegrar</button>
+        `;
+        row.querySelector('.btn-restore-player').onclick = () => onRestorePlayer(p.id);
+        elimContainer.appendChild(row);
+      });
+    }
   }
 
-  // Bitácora
-  const logs = tournament.auditLog || [];
-  logList.innerHTML = logs.length === 0
-    ? '<li class="subtitle">Sin registros aún.</li>'
-    : logs.map(entry => `<li><span class="log-time">[${entry.time}]</span> ${entry.message}</li>`).join('');
+  // Renderizado completo de Logs / Bitácora
+  const logs = Array.isArray(t?.auditLog) ? t.auditLog : (Array.isArray(t?.logs) ? t.logs : []);
+  if (logBadge) {
+    logBadge.textContent = `${logs.length} ${logs.length === 1 ? 'Evento' : 'Eventos'}`;
+  }
 
-  const logEl = document.getElementById('audit-log-list');
   if (logEl) {
-    const logs = t.auditLog || [];
-    logEl.innerHTML = logs.length === 0
-      ? '<span class="subtitle">Sin registros de actividad todavía.</span>'
-      : logs.map(item => `
+    if (logs.length === 0) {
+      logEl.innerHTML = '<span class="subtitle">Sin registros de actividad todavía.</span>';
+    } else {
+      logEl.innerHTML = logs.map(item => {
+        if (typeof item === 'string') {
+          return `<div class="log-entry">${item}</div>`;
+        }
+        return `
           <div class="log-entry">
-            <span class="log-time">[${item.time}]</span> ${item.message}
+            <span class="log-time">[${item.time || '--:--:--'}]</span>
+            <span>${item.message || item.text || ''}</span>
           </div>
-        `).join('');
+        `;
+      }).join('');
+    }
   }
 }
 
-export function showChampionCelebration(player) {
-  const overlay = document.getElementById('champion-overlay');
-  const canvas = document.getElementById('confetti-canvas');
-  if (!overlay || !canvas || !player) return;
+export function openTeamModal(player) {
+  const avatarEl = document.getElementById('modal-player-avatar');
+  const nameEl = document.getElementById('modal-player-name');
+  const ignEl = document.getElementById('modal-game-nick');
+  const grid = document.getElementById('modal-team-grid');
 
-  document.getElementById('champion-sprite').src = getAvatarUrl(player.avatar);
-  document.getElementById('champion-name').textContent = player.user;
-  document.getElementById('champion-ign').textContent = `Nick en Pokémon Champions: ${player.ign}`;
+  if (avatarEl) avatarEl.src = getAvatarUrl(player.avatar);
+  if (nameEl) nameEl.textContent = player.user;
+  if (ignEl) ignEl.textContent = `Nombre en Pokémon Champions: ${player.ign}`;
+
+  if (grid) {
+    grid.innerHTML = '';
+    (player.team || []).forEach(p => {
+      const spriteUrl = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${p.spriteId || 25}.png`;
+      const itemIconUrl = p.itemSlug
+        ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${p.itemSlug}.png`
+        : '';
+
+      const movesHtml = (p.moves || []).map(m => {
+        const moveName = typeof m === 'string' ? m : m.name;
+        const moveType = typeof m === 'string' ? 'normal' : (m.type || 'normal');
+        const moveCat = typeof m === 'string' ? 'physical' : (m.damageClass || 'physical');
+        return `
+          <li class="move-pill type-border-${moveType}">
+            <span class="move-name">${moveName}</span>
+            <span class="cat-badge cat-${moveCat}">${moveCat === 'special' ? 'ESP' : moveCat === 'status' ? 'EST' : 'FÍS'}</span>
+          </li>
+        `;
+      }).join('');
+
+      const card = document.createElement('div');
+      card.className = 'pokemon-card';
+      card.innerHTML = `
+        <div class="poke-header">
+          <div class="poke-title-group">
+            <img class="poke-sprite" src="${spriteUrl}" alt="${p.pokemon}">
+            <span class="poke-name">${p.pokemon}</span>
+          </div>
+          <span class="poke-item">
+            ${itemIconUrl ? `<img class="item-sprite" src="${itemIconUrl}" alt="" onerror="this.style.display='none'">` : ''}
+            ${p.item || 'Sin objeto'}
+          </span>
+        </div>
+        <div class="poke-meta">
+          <span><strong>Habilidad:</strong> ${p.ability}</span>
+          <span><strong>Naturaleza:</strong> ${p.nature}</span>
+        </div>
+        <ul class="moves-list">${movesHtml}</ul>
+      `;
+      grid.appendChild(card);
+    });
+  }
+
+  document.getElementById('team-modal')?.classList.remove('hidden');
+}
+
+export function buildTeamFormInputs(catalogs) {
+  const avatarSelect = document.getElementById('reg-avatar');
+  const previewImg = document.getElementById('preview-avatar');
+  if (avatarSelect) {
+    avatarSelect.innerHTML = SHOWDOWN_AVATARS.map(a => `<option value="${a.id}">${a.name}</option>`).join('');
+    avatarSelect.addEventListener('change', (e) => {
+      if (previewImg) previewImg.src = getAvatarUrl(e.target.value);
+    });
+  }
+
+  const container = document.getElementById('team-builder-inputs');
+  if (!container) return;
+  container.innerHTML = '';
+
+  const natureOptions = NATURES_ES.map(n => `<option value="${n}">${n}</option>`).join('');
+
+  for (let i = 0; i < 6; i++) {
+    const slot = document.createElement('div');
+    slot.className = 'slot-box';
+    slot.innerHTML = `
+      <div class="slot-header-live">
+        <img id="slot-sprite-${i}" class="slot-mini-sprite" src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/poke-ball.png" alt="">
+        <img id="slot-item-sprite-${i}" class="slot-mini-item hidden" src="" alt="">
+        <h5>Pokémon #${i + 1}</h5>
+      </div>
+
+      <div class="input-group autocomplete-wrap">
+        <label>Especie</label>
+        <input type="text" name="poke-${i}" class="poke-input" data-slot="${i}" required autocomplete="new-password" autocorrect="off" spellcheck="false">
+        <input type="hidden" name="poke-id-${i}" id="poke-id-${i}" value="25">
+        <div class="autocomplete-list hidden" id="poke-list-${i}"></div>
+      </div>
+
+      <div class="input-group autocomplete-wrap">
+        <label>Objeto</label>
+        <input type="text" name="item-${i}" class="item-input" data-slot="${i}" autocomplete="new-password" autocorrect="off" spellcheck="false">
+        <input type="hidden" name="item-slug-${i}" id="item-slug-${i}" value="">
+        <div class="autocomplete-list hidden" id="item-list-${i}"></div>
+      </div>
+
+      <div class="input-group">
+        <label>Naturaleza</label>
+        <select name="nature-${i}">${natureOptions}</select>
+      </div>
+
+      <div class="input-group">
+        <label>Habilidad</label>
+        <select name="ability-${i}" id="ability-select-${i}" required>
+          <option value="">Selecciona primero un Pokémon</option>
+        </select>
+      </div>
+
+      <div class="input-group">
+        <label>Movimientos (4)</label>
+        ${[1, 2, 3, 4].map(m => `
+          <div class="autocomplete-wrap" style="margin-bottom: 0.45rem;">
+            <input type="text" name="move${m}-${i}" class="move-input" data-slot="${i}" data-move="${m}" required autocomplete="new-password" autocorrect="off" spellcheck="false">
+            <div class="autocomplete-list hidden" id="move-list-${i}-${m}"></div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    container.appendChild(slot);
+    setupSlotAutocomplete(i, catalogs);
+  }
+}
+
+function setupSlotAutocomplete(slotIdx, catalogs) {
+  const pokeInput = document.querySelector(`input[name="poke-${slotIdx}"]`);
+  const pokeList = document.getElementById(`poke-list-${slotIdx}`);
+  const pokeIdHidden = document.getElementById(`poke-id-${slotIdx}`);
+  const slotSprite = document.getElementById(`slot-sprite-${slotIdx}`);
+  const abilitySelect = document.getElementById(`ability-select-${slotIdx}`);
+
+  let currentLegalMoves = [];
+
+  async function selectPokemon(pokeEntry) {
+    pokeInput.value = pokeEntry.name;
+    pokeIdHidden.value = pokeEntry.id;
+    slotSprite.src = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${pokeEntry.id}.png`;
+    pokeList.classList.add('hidden');
+
+    abilitySelect.innerHTML = '<option value="">Cargando habilidades...</option>';
+    const details = await fetchPokemonDetailsEs(pokeEntry.id);
+    currentLegalMoves = details.moves;
+
+    abilitySelect.innerHTML = details.abilities
+      .map(ab => `<option value="${ab.name}">${ab.name}${ab.isHidden ? ' (Oculta)' : ''}</option>`)
+      .join('');
+  }
+
+  pokeInput.addEventListener('input', () => {
+    const q = pokeInput.value.trim().toLowerCase();
+    pokeList.innerHTML = '';
+    if (q.length < 2) return pokeList.classList.add('hidden');
+
+    const matches = catalogs.pokemon.filter(p => p.name.toLowerCase().includes(q)).slice(0, 8);
+    if (!matches.length) return pokeList.classList.add('hidden');
+
+    matches.forEach(m => {
+      const div = document.createElement('div');
+      div.className = 'autocomplete-item';
+      div.innerHTML = `<img src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${m.id}.png" alt=""> <span>${m.name}</span>`;
+      div.onclick = () => selectPokemon(m);
+      pokeList.appendChild(div);
+    });
+    pokeList.classList.remove('hidden');
+  });
+
+  const itemInput = document.querySelector(`input[name="item-${slotIdx}"]`);
+  const itemList = document.getElementById(`item-list-${slotIdx}`);
+  const itemSlugHidden = document.getElementById(`item-slug-${slotIdx}`);
+  const itemSprite = document.getElementById(`slot-item-sprite-${slotIdx}`);
+
+  itemInput.addEventListener('input', () => {
+    const q = itemInput.value.trim().toLowerCase();
+    itemList.innerHTML = '';
+    if (q.length < 2) return itemList.classList.add('hidden');
+
+    const matches = catalogs.items.filter(it => it.name.toLowerCase().includes(q)).slice(0, 8);
+    if (!matches.length) return itemList.classList.add('hidden');
+
+    matches.forEach(it => {
+      const div = document.createElement('div');
+      div.className = 'autocomplete-item';
+      div.textContent = it.name;
+      div.onclick = () => {
+        itemInput.value = it.name;
+        itemList.classList.add('hidden');
+        itemSlugHidden.value = it.slug;
+        itemSprite.src = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/${it.slug}.png`;
+        itemSprite.classList.remove('hidden');
+      };
+      itemList.appendChild(div);
+    });
+    itemList.classList.remove('hidden');
+  });
+
+  [1, 2, 3, 4].forEach(mNum => {
+    const moveInp = document.querySelector(`input[name="move${mNum}-${slotIdx}"]`);
+    const moveList = document.getElementById(`move-list-${slotIdx}-${mNum}`);
+
+    moveInp.addEventListener('input', () => {
+      const q = moveInp.value.trim().toLowerCase();
+      moveList.innerHTML = '';
+      if (q.length < 2 || !currentLegalMoves.length) return moveList.classList.add('hidden');
+
+      const matches = currentLegalMoves.filter(mv => mv.name.toLowerCase().includes(q)).slice(0, 8);
+      if (!matches.length) return moveList.classList.add('hidden');
+
+      matches.forEach(mv => {
+        const div = document.createElement('div');
+        div.className = 'autocomplete-item';
+        div.textContent = mv.name;
+        div.onclick = () => {
+          moveInp.value = mv.name;
+          moveInp.dataset.slug = mv.slug;
+          moveInp.dataset.type = mv.type || 'normal';
+          moveInp.dataset.damageClass = mv.damageClass || 'physical';
+          moveInp.className = `move-input type-border-${mv.type || 'normal'}`;
+          moveList.classList.add('hidden');
+        };
+        moveList.appendChild(div);
+      });
+      moveList.classList.remove('hidden');
+    });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.autocomplete-wrap')) {
+      pokeList.classList.add('hidden');
+      itemList.classList.add('hidden');
+      [1, 2, 3, 4].forEach(m => document.getElementById(`move-list-${slotIdx}-${m}`)?.classList.add('hidden'));
+    }
+  });
+}
+
+let confettiAnimId = null;
+
+export function showChampionCelebration(champion) {
+  if (!champion) return;
+  const overlay = document.getElementById('champion-overlay');
+  const sprite = document.getElementById('champion-sprite');
+  const nameEl = document.getElementById('champion-name');
+  const ignEl = document.getElementById('champion-ign');
+  const canvas = document.getElementById('confetti-canvas');
+  if (!overlay || !canvas) return;
+
+  if (sprite) sprite.src = getAvatarUrl(champion.avatar);
+  if (nameEl) nameEl.textContent = champion.user;
+  if (ignEl) ignEl.textContent = `IGN: ${champion.ign}`;
   overlay.classList.remove('hidden');
 
   const ctx = canvas.getContext('2d');
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
 
-  const colors = ['#38BDF8', '#10B981', '#FACC15', '#F472B6', '#818CF8', '#F97316'];
-  const pieces = Array.from({ length: 130 }, () => ({
+  const colors = ['#38BDF8', '#10B981', '#F59E0B', '#F43F5E', '#A855F7', '#FACC15'];
+  const particles = Array.from({ length: 140 }, () => ({
     x: Math.random() * canvas.width,
     y: Math.random() * canvas.height - canvas.height,
-    w: Math.random() * 10 + 6,
+    w: Math.random() * 10 + 5,
     h: Math.random() * 6 + 4,
     color: colors[Math.floor(Math.random() * colors.length)],
-    speedY: Math.random() * 3.5 + 2,
-    speedX: Math.random() * 2 - 1,
-    angle: Math.random() * 360,
-    spin: Math.random() * 8 - 4
+    vx: (Math.random() - 0.5) * 3,
+    vy: Math.random() * 3.5 + 2,
+    rot: Math.random() * Math.PI * 2,
+    vRot: (Math.random() - 0.5) * 0.12
   }));
 
-  let animId;
-  function renderConfetti() {
+  function animateConfetti() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    pieces.forEach(p => {
-      p.y += p.speedY;
-      p.x += p.speedX;
-      p.angle += p.spin;
-      if (p.y > canvas.height) {
+    particles.forEach(p => {
+      p.x += p.vx;
+      p.y += p.vy;
+      p.rot += p.vRot;
+      if (p.y > canvas.height + 20) {
         p.y = -15;
         p.x = Math.random() * canvas.width;
       }
       ctx.save();
       ctx.translate(p.x, p.y);
-      ctx.rotate((p.angle * Math.PI) / 180);
+      ctx.rotate(p.rot);
       ctx.fillStyle = p.color;
       ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
       ctx.restore();
     });
-    animId = requestAnimationFrame(renderConfetti);
+    confettiAnimId = requestAnimationFrame(animateConfetti);
   }
-  renderConfetti();
 
-  const closeCelebration = () => {
-    cancelAnimationFrame(animId);
+  if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
+  animateConfetti();
+
+  overlay.onclick = () => {
     overlay.classList.add('hidden');
-    overlay.removeEventListener('click', closeCelebration);
+    if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
   };
-  overlay.addEventListener('click', closeCelebration);
 }
