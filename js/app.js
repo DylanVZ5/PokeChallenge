@@ -313,8 +313,7 @@ function renderApp() {
       t.status,
       (player) => openTeamModal(player),
       async (roundIdx, matchIdx, winner) => {
-        const updatedRounds = structuredClone(t.rounds);
-        propagateWinner(updatedRounds, roundIdx, matchIdx, winner);
+        const updatedRounds = propagateWinner(t.rounds, roundIdx, matchIdx, winner);
         const newLogs = [buildLogEntry(`${winner.user} avanzó de ronda.`), ...(t.auditLog || [])];
         const updates = { rounds: updatedRounds, auditLog: newLogs };
 
@@ -399,7 +398,6 @@ setInterval(() => {
 }, 1000);
 
 document.addEventListener('DOMContentLoaded', async () => {
-  // Sesiones completamente separadas entre página pública y panel de administración
   if (!isAdminPage) {
     watchAuthUser((user) => {
       currentUser = user;
@@ -1108,6 +1106,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         title: document.getElementById('new-t-title').value,
         description: document.getElementById('new-t-desc').value,
         format: document.getElementById('new-t-format').value,
+        bannerUrl: (document.getElementById('new-t-banner')?.value || '').trim(),
         startTimestamp,
         timezoneOffset: offsetVal,
         status: 'open',
