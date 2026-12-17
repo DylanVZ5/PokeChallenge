@@ -68,6 +68,29 @@ function buildLogEntry(message) {
   return { time: nowTime(), message };
 }
 
+function fileToCompressedDataUrl(file, maxWidth = 900, quality = 0.78) {
+  return new Promise((resolve) => {
+    if (!file) return resolve('');
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / img.width);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = () => resolve('');
+      img.src = e.target.result;
+    };
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+}
+
 function getActiveTournament() {
   return tournaments.find(t => t.id === activeTournamentId) || tournaments[0] || null;
 }
@@ -1101,12 +1124,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       const offsetVal = document.getElementById('new-t-timezone').value;
       const startTimestamp = new Date(`${dateVal}T${timeVal}:00${offsetVal}`).getTime();
 
+      const fileInput = document.getElementById('new-t-banner-file');
+      const selectedFile = fileInput?.files?.[0] || null;
+      const bannerUrl = selectedFile ? await fileToCompressedDataUrl(selectedFile) : '';
+
       const newTournament = {
         id: `t-${Date.now()}`,
         title: document.getElementById('new-t-title').value,
         description: document.getElementById('new-t-desc').value,
         format: document.getElementById('new-t-format').value,
-        bannerUrl: (document.getElementById('new-t-banner')?.value || '').trim(),
+        bannerUrl,
         startTimestamp,
         timezoneOffset: offsetVal,
         status: 'open',

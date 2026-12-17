@@ -38,9 +38,18 @@ export function renderTournamentsList(tournaments, onSelectTournament) {
       ? 'Finalizado'
       : (t.status === 'open' ? 'Abierto' : 'En Curso');
 
+    const bannerSrc = t.bannerUrl || t.imageUrl || '';
+    const bannerHtml = bannerSrc
+      ? `<div style="margin: -1.25rem -1.25rem 1rem -1.25rem; height: 140px; overflow: hidden; border-radius: 12px 12px 0 0; border-bottom: 1px solid var(--border-subtle);">
+           <img src="${bannerSrc}" alt="${t.title}" style="width: 100%; height: 100%; object-fit: cover; display: block;" onerror="this.parentElement.style.display='none'">
+         </div>`
+      : '';
+
     const card = document.createElement('div');
     card.className = 'tournament-card';
+    card.style.overflow = 'hidden';
     card.innerHTML = `
+      ${bannerHtml}
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 1rem;">
         <span class="badge ${badgeClass}">${badgeText}</span>
         <span class="subtitle" style="font-size: 0.82rem;">${formatLocalTournamentDate(t.startTimestamp)}</span>
