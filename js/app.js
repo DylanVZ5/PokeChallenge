@@ -100,6 +100,11 @@ function getMyParticipantEntry(t) {
   return (t.participants || []).find(p => p.uid === currentUser.uid) || null;
 }
 
+function isUserEliminated(t) {
+  if (!t || !currentUser) return false;
+  return (t.eliminated || []).some(p => p.uid === currentUser.uid);
+}
+
 async function sendSystemNotification(tournamentId, tag, title, body) {
   const notifKey = `pokechallenge_notif_${tournamentId}_${tag}`;
   if (sessionStorage.getItem(notifKey)) return;
@@ -198,6 +203,8 @@ function renderApp() {
     const btnBack = document.getElementById('btn-back-list');
     const btnReg = document.getElementById('btn-open-register');
     const banner = document.getElementById('checkin-banner');
+    
+    
     if (!listSection || !detailSection) return;
 
     if (currentView === 'list') {
@@ -237,11 +244,20 @@ function renderApp() {
 
     const myEntry = getMyParticipantEntry(t);
     const alreadyRegistered = !!myEntry;
+    const isEliminated = isUserEliminated(t);
 
     if (btnReg) {
-      if (alreadyRegistered) {
-        btnReg.textContent = 'Ya estás inscrito';
+      if (isEliminated) {
+        btnReg.textContent = 'Descalificado (DQ)';
         btnReg.disabled = true;
+      } else if (alreadyRegistered) {
+        if (t.status === 'open') {
+          btnReg.textContent = 'Editar Equipo';
+          btnReg.disabled = false;
+        } else {
+          btnReg.textContent = 'Ya estás inscrito';
+          btnReg.disabled = true;
+        }
       } else {
         btnReg.textContent = '+ Inscribirse';
         btnReg.disabled = t.status !== 'open';
@@ -845,14 +861,32 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
       const t = getActiveTournament();
-      if (getMyParticipantEntry(t)) {
-        return alert('Ya estás inscrito en este torneo con esta cuenta.');
+      if (isUserEliminated(t)) {
+        return alert('No puedes inscribirte porque fuiste descalificado (DQ) de este torneo.');
       }
+      const myEntry = getMyParticipantEntry(t);
+      if (myEntry && t.status !== 'open') {
+        return alert('El torneo ya comenzó y no puedes editar tu equipo.');
+      }
+
       document.getElementById('support-modal')?.classList.add('hidden');
       const regUserInp = document.getElementById('reg-user');
-      if (regUserInp && !regUserInp.value && currentUser.displayName) {
-        regUserInp.value = currentUser.displayName;
+      const regIgnInp = document.getElementById('reg-ign');
+      const regAvatarInp = document.getElementById('reg-avatar');
+      const submitBtn = document.querySelector('#register-form button[type="submit"]');
+
+      if (myEntry) {
+        if (regUserInp) regUserInp.value = myEntry.user || '';
+        if (regIgnInp) regIgnInp.value = myEntry.ign || '';
+        if (regAvatarInp && myEntry.avatar) regAvatarInp.value = myEntry.avatar;
+        if (submitBtn) submitBtn.textContent = 'Guardar Cambios';
+      } else {
+        if (regUserInp && !regUserInp.value && currentUser.displayName) {
+          regUserInp.value = currentUser.displayName;
+        }
+        if (submitBtn) submitBtn.textContent = 'Confirmar Inscripción';
       }
+
       document.getElementById('register-modal')?.classList.remove('hidden');
     });
 
@@ -949,8 +983,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (!currentUser) return alert('Debes iniciar sesión para inscribirte.');
 
       const t = getActiveTournament();
-      if (getMyParticipantEntry(t)) {
-        return alert('Esta cuenta ya está inscrita en el torneo.');
+      if (isUserEliminated(t)) {
+        return alert('No puedes inscribirte porque fuiste descalificado (DQ) de este torneo.');
+      }
+      const existingEntry = getMyParticipantEntry(t);
+      if (existingEntry && t.status !== 'open') {
+        return alert('El torneo ya comenzó y no puedes editar tu equipo.');
       }
 
       const submitBtn = e.target.querySelector('button[type="submit"]');
@@ -1017,21 +1055,27 @@ document.addEventListener('DOMContentLoaded', async () => {
       const ignVal = document.getElementById('reg-ign').value;
 
       const newPlayer = {
-        id: `p-${Date.now()}`,
+        id: existingEntry ? existingEntry.id : `p-${Date.now()}`,
         uid: currentUser.uid,
         user: userVal,
         ign: ignVal,
         avatar: document.getElementById('reg-avatar').value,
-        checkedIn: false,
+        checkedIn: existingEntry ? existingEntry.checkedIn : false,
         team
       };
 
-      const updatedParticipants = [...(t.participants || []), newPlayer];
+      const updatedParticipants = existingEntry
+        ? (t.participants || []).map(p => p.uid === currentUser.uid ? newPlayer : p)
+        : [...(t.participants || []), newPlayer];
+
+      const logMsg = existingEntry
+        ? `${newPlayer.user} actualizó su equipo registrado.`
+        : `${newPlayer.user} se inscribió al torneo.`;
 
       await updateTournamentInDb(t.id, {
         participants: updatedParticipants,
         rounds: generateBracketRounds(updatedParticipants, false),
-        auditLog: [buildLogEntry(`${newPlayer.user} se inscribió al torneo.`), ...(t.auditLog || [])]
+        auditLog: [buildLogEntry(logMsg), ...(t.auditLog || [])]
       });
 
       document.getElementById('register-modal')?.classList.add('hidden');
