@@ -764,6 +764,7 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
   }
 
   async function renderItemDropdown(filterText = '') {
+    
     closeAllDropdowns();
     let itemsList = cachedCatalogs?.itemsList?.length
       ? cachedCatalogs.itemsList
@@ -775,7 +776,11 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
 
     const q = filterText.trim().toLowerCase();
     const matches = q
-      ? itemsList.filter(it => it.label.toLowerCase().includes(q) || it.slug.includes(q))
+      ? itemsList.filter(it =>
+          it.label.toLowerCase().includes(q) ||
+          (it.enLabel && it.enLabel.toLowerCase().includes(q)) ||
+          it.slug.includes(q)
+        )
       : itemsList;
 
     itemList.innerHTML = '';
@@ -818,7 +823,11 @@ function setupSlotAutocomplete(slotIdx, catalogs) {
         return;
       }
       const allItems = cachedCatalogs?.itemsList?.length ? cachedCatalogs.itemsList : getInstantItemsList();
-      const exact = allItems.find(it => it.label.toLowerCase() === val.toLowerCase() || it.slug.toLowerCase() === val.toLowerCase());
+      const exact = allItems.find(it =>
+        it.label.toLowerCase() === val.toLowerCase() ||
+        (it.enLabel && it.enLabel.toLowerCase() === val.toLowerCase()) ||
+        it.slug.toLowerCase() === val.toLowerCase()
+      );
       if (exact) {
         applyItemSelection(exact);
       } else {

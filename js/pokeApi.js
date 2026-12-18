@@ -77,74 +77,111 @@ const EXTRA_LEGAL_MOVES = {
 };
 
 const COMPETITIVE_ITEMS = [
-  { label: "Restos", slug: "leftovers" },
-  { label: "Pañuelo Elegido", slug: "choice-scarf" },
-  { label: "Gafas Elegidas", slug: "choice-specs" },
-  { label: "Cinta Elegida", slug: "choice-band" },
-  { label: "Banda Focus", slug: "focus-sash" },
-  { label: "Vidasfera", slug: "life-orb" },
-  { label: "Chaleco Asalto", slug: "assault-vest" },
-  { label: "Botas Gruesas", slug: "heavy-duty-boots" },
-  { label: "Baya Zidra", slug: "sitrus-berry" },
-  { label: "Baya Ziuela", slug: "lum-berry" },
-  { label: "Casco Dentado", slug: "rocky-helmet" },
-  { label: "Amuleto Puro", slug: "clear-amulet" },
-  { label: "Capa Furtiva", slug: "covert-cloak" },
-  { label: "Mineral Evolutivo", slug: "eviolite" },
-  { label: "Energía Potenciadora", slug: "booster-energy" },
-  { label: "Lodo Negro", slug: "black-sludge" },
-  { label: "Seguro Debilidad", slug: "weakness-policy" },
-  { label: "Semilla Hierba", slug: "grassy-seed" },
-  { label: "Semilla Eléctrica", slug: "electric-seed" },
-  { label: "Semilla Psíquica", slug: "psychic-seed" },
-  { label: "Semilla Bruma", slug: "misty-seed" },
-  { label: "Hierba Mental", slug: "mental-herb" },
-  { label: "Hierba Blanca", slug: "white-herb" },
-  { label: "Hierba Única", slug: "power-herb" },
-  { label: "Gafas Protectoras", slug: "safety-goggles" },
-  { label: "Dado Trucado", slug: "loaded-dice" },
-  { label: "Refleluz", slug: "light-clay" },
-  { label: "Roca Lluvia", slug: "damp-rock" },
-  { label: "Roca Calor", slug: "heat-rock" },
-  { label: "Roca Suave", slug: "smooth-rock" },
-  { label: "Roca Helada", slug: "icy-rock" },
-  { label: "Toxisfera", slug: "toxic-orb" },
-  { label: "Llamasfera", slug: "flame-orb" },
-  { label: "Globo Helio", slug: "air-balloon" },
-  { label: "Botón Escape", slug: "eject-button" },
-  { label: "Mochila Escape", slug: "eject-pack" },
-  { label: "Tarjeta Roja", slug: "red-card" },
-  { label: "Baya Pasio", slug: "passho-berry" },
-  { label: "Baya Tamar", slug: "occa-berry" },
-  { label: "Baya Rimoya", slug: "rindo-berry" },
-  { label: "Baya Gualot", slug: "wacan-berry" },
-  { label: "Baya Rimoya", slug: "yache-berry" },
-  { label: "Baya Pomaro", slug: "chople-berry" },
-  { label: "Baya Kebia", slug: "kebia-berry" },
-  { label: "Baya Acardo", slug: "shuca-berry" },
-  { label: "Baya Kouba", slug: "coba-berry" },
-  { label: "Baya Payapa", slug: "payapa-berry" },
-  { label: "Baya Yecana", slug: "tanga-berry" },
-  { label: "Baya Alcho", slug: "charti-berry" },
-  { label: "Baya Drash", slug: "kasib-berry" },
-  { label: "Baya Anjiro", slug: "haban-berry" },
-  { label: "Baya Dillo", slug: "colbur-berry" },
-  { label: "Baya Baribá", slug: "babiri-berry" },
-  { label: "Baya Chilan", slug: "chilan-berry" },
-  { label: "Baya Hibis", slug: "roseli-berry" },
-  { label: "Baya Aranja", slug: "oran-berry" },
-  { label: "Baya Higog", slug: "figy-berry" },
-  { label: "Baya Yapati", slug: "iapapa-berry" },
-  { label: "Baya Ango", slug: "wiki-berry" },
-  { label: "Baya Pabaya", slug: "mago-berry" },
-  { label: "Baya Guaya", slug: "aguav-berry" },
-  { label: "Baya Chiri", slug: "custap-berry" },
-  { label: "Baya Lichi", slug: "liechi-berry" },
-  { label: "Baya Aslac", slug: "salac-berry" },
-  { label: "Polvo Brillo", slug: "bright-powder" },
-  { label: "Periscopio", slug: "scope-lens" },
-  { label: "Garra Rápida", slug: "quick-claw" },
-  { label: "Cinta Focus", slug: "focus-band" }
+  { label: "Cinta Experto", enLabel: "Expert Belt", slug: "expert-belt" },
+  { label: "Restos", enLabel: "Leftovers", slug: "leftovers" },
+  { label: "Pañuelo Elegido", enLabel: "Choice Scarf", slug: "choice-scarf" },
+  { label: "Gafas Elegidas", enLabel: "Choice Specs", slug: "choice-specs" },
+  { label: "Cinta Elegida", enLabel: "Choice Band", slug: "choice-band" },
+  { label: "Banda Focus", enLabel: "Focus Sash", slug: "focus-sash" },
+  { label: "Vidasfera", enLabel: "Life Orb", slug: "life-orb" },
+  { label: "Chaleco Asalto", enLabel: "Assault Vest", slug: "assault-vest" },
+  { label: "Botas Gruesas", enLabel: "Heavy-Duty Boots", slug: "heavy-duty-boots" },
+  { label: "Baya Zidra", enLabel: "Sitrus Berry", slug: "sitrus-berry" },
+  { label: "Baya Ziuela", enLabel: "Lum Berry", slug: "lum-berry" },
+  { label: "Casco Dentado", enLabel: "Rocky Helmet", slug: "rocky-helmet" },
+  { label: "Amuleto Puro", enLabel: "Clear Amulet", slug: "clear-amulet" },
+  { label: "Capa Furtiva", enLabel: "Covert Cloak", slug: "covert-cloak" },
+  { label: "Mineral Evolutivo", enLabel: "Eviolite", slug: "eviolite" },
+  { label: "Energía Potenciadora", enLabel: "Booster Energy", slug: "booster-energy" },
+  { label: "Lodo Negro", enLabel: "Black Sludge", slug: "black-sludge" },
+  { label: "Seguro Debilidad", enLabel: "Weakness Policy", slug: "weakness-policy" },
+  { label: "Seguro Fallo", enLabel: "Blunder Policy", slug: "blunder-policy" },
+  { label: "Semilla Hierba", enLabel: "Grassy Seed", slug: "grassy-seed" },
+  { label: "Semilla Eléctrica", enLabel: "Electric Seed", slug: "electric-seed" },
+  { label: "Semilla Psíquica", enLabel: "Psychic Seed", slug: "psychic-seed" },
+  { label: "Semilla Bruma", enLabel: "Misty Seed", slug: "misty-seed" },
+  { label: "Hierba Copia", enLabel: "Mirror Herb", slug: "mirror-herb" },
+  { label: "Hierba Mental", enLabel: "Mental Herb", slug: "mental-herb" },
+  { label: "Hierba Blanca", enLabel: "White Herb", slug: "white-herb" },
+  { label: "Hierba Única", enLabel: "Power Herb", slug: "power-herb" },
+  { label: "Gafas Protectoras", enLabel: "Safety Goggles", slug: "safety-goggles" },
+  { label: "Dado Trucado", enLabel: "Loaded Dice", slug: "loaded-dice" },
+  { label: "Refleluz", enLabel: "Light Clay", slug: "light-clay" },
+  { label: "Cubresuelos", enLabel: "Terrain Extender", slug: "terrain-extender" },
+  { label: "Roca Lluvia", enLabel: "Damp Rock", slug: "damp-rock" },
+  { label: "Roca Calor", enLabel: "Heat Rock", slug: "heat-rock" },
+  { label: "Roca Suave", enLabel: "Smooth Rock", slug: "smooth-rock" },
+  { label: "Roca Helada", enLabel: "Icy Rock", slug: "icy-rock" },
+  { label: "Toxisfera", enLabel: "Toxic Orb", slug: "toxic-orb" },
+  { label: "Llamasfera", enLabel: "Flame Orb", slug: "flame-orb" },
+  { label: "Globo Helio", enLabel: "Air Balloon", slug: "air-balloon" },
+  { label: "Botón Escape", enLabel: "Eject Button", slug: "eject-button" },
+  { label: "Mochila Escape", enLabel: "Eject Pack", slug: "eject-pack" },
+  { label: "Tarjeta Roja", enLabel: "Red Card", slug: "red-card" },
+  { label: "Espray Bucal", enLabel: "Throat Spray", slug: "throat-spray" },
+  { label: "Servicio Raro", enLabel: "Room Service", slug: "room-service" },
+  { label: "Escudo Habilidad", enLabel: "Ability Shield", slug: "ability-shield" },
+  { label: "Guante Boxeo", enLabel: "Punching Glove", slug: "punching-glove" },
+  { label: "Paracontacto", enLabel: "Protective Pads", slug: "protective-pads" },
+  { label: "Parasol", enLabel: "Utility Umbrella", slug: "utility-umbrella" },
+  { label: "Muda Concha", enLabel: "Shed Shell", slug: "shed-shell" },
+  { label: "Cascabel Concha", enLabel: "Shell Bell", slug: "shell-bell" },
+  { label: "Nerviosfera", enLabel: "Adrenaline Orb", slug: "adrenaline-orb" },
+  { label: "Metrónomo", enLabel: "Metronome", slug: "metronome" },
+  { label: "Lupa", enLabel: "Wide Lens", slug: "wide-lens" },
+  { label: "Telescopio", enLabel: "Zoom Lens", slug: "zoom-lens" },
+  { label: "Periscopio", enLabel: "Scope Lens", slug: "scope-lens" },
+  { label: "Garra Afilada", enLabel: "Razor Claw", slug: "razor-claw" },
+  { label: "Garra Rápida", enLabel: "Quick Claw", slug: "quick-claw" },
+  { label: "Polvo Brillo", enLabel: "Bright Powder", slug: "bright-powder" },
+  { label: "Cinta Focus", enLabel: "Focus Band", slug: "focus-band" },
+  { label: "Cinta Fuerte", enLabel: "Muscle Band", slug: "muscle-band" },
+  { label: "Gafas Especiales", enLabel: "Wise Glasses", slug: "wise-glasses" },
+  { label: "Baya Caoca", enLabel: "Occa Berry", slug: "occa-berry" },
+  { label: "Baya Pasio", enLabel: "Passho Berry", slug: "passho-berry" },
+  { label: "Baya Gualot", enLabel: "Wacan Berry", slug: "wacan-berry" },
+  { label: "Baya Tamar", enLabel: "Rindo Berry", slug: "rindo-berry" },
+  { label: "Baya Rimoya", enLabel: "Yache Berry", slug: "yache-berry" },
+  { label: "Baya Pomaro", enLabel: "Chople Berry", slug: "chople-berry" },
+  { label: "Baya Kebia", enLabel: "Kebia Berry", slug: "kebia-berry" },
+  { label: "Baya Acardo", enLabel: "Shuca Berry", slug: "shuca-berry" },
+  { label: "Baya Kouba", enLabel: "Coba Berry", slug: "coba-berry" },
+  { label: "Baya Payapa", enLabel: "Payapa Berry", slug: "payapa-berry" },
+  { label: "Baya Yecana", enLabel: "Tanga Berry", slug: "tanga-berry" },
+  { label: "Baya Alcho", enLabel: "Charti Berry", slug: "charti-berry" },
+  { label: "Baya Drash", enLabel: "Kasib Berry", slug: "kasib-berry" },
+  { label: "Baya Anjiro", enLabel: "Haban Berry", slug: "haban-berry" },
+  { label: "Baya Dillo", enLabel: "Colbur Berry", slug: "colbur-berry" },
+  { label: "Baya Baribá", enLabel: "Babiri Berry", slug: "babiri-berry" },
+  { label: "Baya Chilan", enLabel: "Chilan Berry", slug: "chilan-berry" },
+  { label: "Baya Hibis", enLabel: "Roseli Berry", slug: "roseli-berry" },
+  { label: "Baya Aranja", enLabel: "Oran Berry", slug: "oran-berry" },
+  { label: "Baya Higog", enLabel: "Figy Berry", slug: "figy-berry" },
+  { label: "Baya Ango", enLabel: "Wiki Berry", slug: "wiki-berry" },
+  { label: "Baya Pabaya", enLabel: "Mago Berry", slug: "mago-berry" },
+  { label: "Baya Guaya", enLabel: "Aguav Berry", slug: "aguav-berry" },
+  { label: "Baya Yapati", enLabel: "Iapapa Berry", slug: "iapapa-berry" },
+  { label: "Baya Chiri", enLabel: "Custap Berry", slug: "custap-berry" },
+  { label: "Baya Lichi", enLabel: "Liechi Berry", slug: "liechi-berry" },
+  { label: "Baya Aslac", enLabel: "Salac Berry", slug: "salac-berry" },
+  { label: "Pañuelo Seda", enLabel: "Silk Scarf", slug: "silk-scarf" },
+  { label: "Carbón", enLabel: "Charcoal", slug: "charcoal" },
+  { label: "Agua Mística", enLabel: "Mystic Water", slug: "mystic-water" },
+  { label: "Imán", enLabel: "Magnet", slug: "magnet" },
+  { label: "Semilla Milagro", enLabel: "Miracle Seed", slug: "miracle-seed" },
+  { label: "Antiderretir", enLabel: "Never-Melt Ice", slug: "never-melt-ice" },
+  { label: "Cinturón Negro", enLabel: "Black Belt", slug: "black-belt" },
+  { label: "Flecha Venenosa", enLabel: "Poison Barb", slug: "poison-barb" },
+  { label: "Arena Fina", enLabel: "Soft Sand", slug: "soft-sand" },
+  { label: "Pico Afilado", enLabel: "Sharp Beak", slug: "sharp-beak" },
+  { label: "Cuchara Torcida", enLabel: "Twisted Spoon", slug: "twisted-spoon" },
+  { label: "Polvo Plata", enLabel: "Silver Powder", slug: "silver-powder" },
+  { label: "Piedra Dura", enLabel: "Hard Stone", slug: "hard-stone" },
+  { label: "Hechizo", enLabel: "Spell Tag", slug: "spell-tag" },
+  { label: "Colmillo Dragón", enLabel: "Dragon Fang", slug: "dragon-fang" },
+  { label: "Gafas de Sol", enLabel: "Black Glasses", slug: "black-glasses" },
+  { label: "Revest. Metálico", enLabel: "Metal Coat", slug: "metal-coat" },
+  { label: "Pluma Feérica", enLabel: "Fairy Feather", slug: "fairy-feather" }
 ];
 
 export function getPokemonSprite(id) {
@@ -159,7 +196,7 @@ export function getItemSprite(slug) {
 export function getInstantItemsList() {
   return COMPETITIVE_ITEMS.map(it => ({
     ...it,
-    iconHtml: `<img class="ac-item-sprite" src="${getItemSprite(it.slug)}" alt="">`
+    iconHtml: `<img class="ac-item-sprite" src="${getItemSprite(it.slug)}" alt="" onerror="this.style.display='none'">`
   }));
 }
 
@@ -272,9 +309,9 @@ export async function loadInitialCatalogs() {
             const res = await fetch(itemRef.url);
             const detail = await res.json();
             const esName = detail.names.find(n => n.language.name === 'es')?.name || capitalize(itemRef.name);
-            return { label: esName, slug: itemRef.name };
+            return { label: esName, enLabel: capitalize(itemRef.name.replace(/-/g, ' ')), slug: itemRef.name };
           } catch {
-            return { label: capitalize(itemRef.name), slug: itemRef.name };
+            return { label: capitalize(itemRef.name), enLabel: capitalize(itemRef.name.replace(/-/g, ' ')), slug: itemRef.name };
           }
         })
       );
@@ -284,7 +321,7 @@ export async function loadInitialCatalogs() {
         if (!mergedMap.has(it.slug)) {
           mergedMap.set(it.slug, {
             ...it,
-            iconHtml: `<img class="ac-item-sprite" src="${getItemSprite(it.slug)}" alt="">`
+            iconHtml: `<img class="ac-item-sprite" src="${getItemSprite(it.slug)}" alt="" onerror="this.style.display='none'">`
           });
         }
       });
@@ -304,15 +341,16 @@ export async function resolveItemFromShowdownName(rawItemName, itemsList = []) {
   const clean = rawItemName.trim();
   const slug = toSlug(clean);
 
-  // 1. Buscar en el catálogo ya cargado (por slug inglés o nombre español)
   const found = itemsList.find(
-    it => it.slug === slug || it.label.toLowerCase() === clean.toLowerCase()
+    it =>
+      it.slug === slug ||
+      it.label.toLowerCase() === clean.toLowerCase() ||
+      (it.enLabel && it.enLabel.toLowerCase() === clean.toLowerCase())
   );
   if (found) return found;
 
   if (itemEnToEsCache.has(slug)) return itemEnToEsCache.get(slug);
 
-  // 2. Consultar directamente en PokéAPI por si es un objeto válido no listado arriba
   try {
     const res = await fetch(`${BASE_URL}/item/${slug}`);
     if (!res.ok) return null;
@@ -320,8 +358,9 @@ export async function resolveItemFromShowdownName(rawItemName, itemsList = []) {
     const esName = data.names?.find(n => n.language.name === 'es')?.name || capitalize(clean);
     const resolved = {
       label: esName,
+      enLabel: capitalize(clean),
       slug: data.name,
-      iconHtml: `<img class="ac-item-sprite" src="${getItemSprite(data.name)}" alt="">`
+      iconHtml: `<img class="ac-item-sprite" src="${getItemSprite(data.name)}" alt="" onerror="this.style.display='none'">`
     };
     itemEnToEsCache.set(slug, resolved);
     return resolved;
@@ -411,7 +450,6 @@ export async function fetchMoveInfoEs(moveSlug) {
 export function toSlug(str) {
   return String(str || '')
     .trim()
-    // Separa camelCase como "CursedBody" -> "Cursed-Body" o "CompoundEyes" -> "Compound-Eyes"
     .replace(/([a-z])([A-Z])/g, '$1-$2')
     .toLowerCase()
     .replace(/['’.:]/g, '')
