@@ -220,7 +220,7 @@ export function renderBracket(rounds, isAdmin, status, onSelectTeam, onDeclareWi
             }
           }
 
-          if (isAdmin && status === 'active' && match.p1 && match.p2 && onDeclareWinner) {
+          if (isAdmin && status === 'active' && player && onDeclareWinner) {
             const winBtn = document.createElement('button');
             winBtn.className = 'win-btn';
             winBtn.textContent = isWinner ? 'Ganador' : 'Avanzar';
